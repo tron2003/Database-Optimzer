@@ -4,6 +4,7 @@ import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
 import "./globals.css";
+import "./zen.css";
 import { Providers } from "@/components/Providers";
 import { Shell } from "@/components/Shell";
 
@@ -14,12 +15,15 @@ export const metadata: Metadata = {
   icons: { icon: "/favicon.svg" },
 };
 
-/**
- * Runs before first paint so the page never flashes the wrong theme. Uses the
- * saved choice if there is one, otherwise follows the operating system.
- * localStorage can throw in locked-down browsers, hence the try/catch.
- */
-const THEME_INIT = `(function(){try{var s=localStorage.getItem('dbopt.theme');var d=s?s==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();`;
+// Migrate the previous light/dark preference before first paint.
+const THEME_INIT = `(function(){
+  try {
+    var id = localStorage.getItem('dbopt.theme');
+    if (!id && matchMedia('(prefers-color-scheme:dark)').matches) id = 'sumi';
+    document.documentElement.dataset.theme = id === 'dark' ? 'sumi' :
+      ['sakura','indigo','sumi'].includes(id) ? id : 'moss';
+  } catch(e) {}
+})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

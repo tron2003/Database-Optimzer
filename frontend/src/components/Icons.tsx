@@ -115,17 +115,9 @@ export function Icon({ name, ...props }: { name: IconName } & SVGProps<SVGSVGEle
 export function LogoMark({ className = "h-8 w-8" }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden>
-      <defs>
-        <linearGradient id="logo-g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#8dbcff" />
-          <stop offset="1" stopColor="#3987e5" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="9" fill="#131824" />
-      <rect x="0.5" y="0.5" width="31" height="31" rx="8.5" fill="none" stroke="rgba(255,255,255,0.08)" />
-      <ellipse cx="16" cy="10" rx="7.5" ry="3" fill="none" stroke="url(#logo-g)" strokeWidth="1.8" />
-      <path d="M8.5 10v12c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V10" fill="none" stroke="url(#logo-g)" strokeWidth="1.8" />
-      <path d="M11 17.5l2.4-2.8 2.4 2 2.6-3.4" fill="none" stroke="#43c28a" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="16" cy="16" r="15" fill="currentColor"/>
+      <circle cx="19" cy="10" r="4" fill="#e99b77"/>
+      <path d="m3 20 8-8 5 5 3-3 10 8Q17 18 5 23M8 25q7-4 17-2-10 0-13 4" fill="#fff9ea"/>
     </svg>
   );
 }

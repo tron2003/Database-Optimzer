@@ -6,7 +6,6 @@ import { useState } from "react";
 import {
   ChartLegend,
   LiveAreaChart,
-  ScoreRing,
   Sparkline,
   StackedAreaChart,
 } from "@/components/Charts";
@@ -16,6 +15,7 @@ import { useConnection } from "@/components/Providers";
 import { EmptyState, ErrorNote, LiveDot, SectionTitle } from "@/components/Shell";
 import { Meter, Pill, Segmented, Skeleton, StatTile } from "@/components/Stat";
 import { useToast } from "@/components/Toast";
+import { Landscape } from "@/components/Landscape";
 import { Welcome } from "@/components/Welcome";
 import { api } from "@/lib/api";
 import { bytes, compact, ms, num, oneLine, pct, seconds, statusClass } from "@/lib/format";
@@ -131,27 +131,22 @@ export default function OverviewPage() {
     );
   }
 
-  // Prefer the live stream; fall back to stored snapshots before the first
-  // SSE frame lands, so the page is never blank on load.
-  const allPoints = history.length
-    ? history.map((h) => ({
-        captured_at: h.at,
-        tps: Number(h.rates?.tps ?? 0),
-        cache_hit_ratio: Number(h.metrics?.cache_hit_ratio ?? 0) * 100,
-        backends_active: Number(h.metrics?.backends_active ?? 0),
-        backends_idle_in_tx: Number(h.metrics?.backends_idle_in_tx ?? 0),
-        backends_total: Number(h.metrics?.backends_total ?? 0),
-        rows_returned_per_sec: Number(h.rates?.tup_returned_per_sec ?? 0),
-      }))
-    : (series.data?.points ?? []).map((p) => ({
-        captured_at: p.captured_at,
-        tps: p.tps,
-        cache_hit_ratio: p.cache_hit_ratio * 100,
-        backends_active: p.backends_active,
-        backends_idle_in_tx: p.backends_idle_in_tx,
-        backends_total: p.backends_total,
-        rows_returned_per_sec: p.rows_returned_per_sec,
-      }));
+  // Keep historical samples when the first live event arrives.
+  const firstLive = history.length ? Date.parse(history[0].at) : Infinity;
+  const allPoints = [
+    ...(series.data?.points ?? [])
+      .filter(p => Date.parse(p.captured_at) < firstLive)
+      .map(p => ({ ...p, cache_hit_ratio: p.cache_hit_ratio * 100 })),
+    ...history.map(h => ({
+      captured_at: h.at,
+      tps: Number(h.rates?.tps ?? 0),
+      cache_hit_ratio: Number(h.metrics?.cache_hit_ratio ?? 0) * 100,
+      backends_active: Number(h.metrics?.backends_active ?? 0),
+      backends_idle_in_tx: Number(h.metrics?.backends_idle_in_tx ?? 0),
+      backends_total: Number(h.metrics?.backends_total ?? 0),
+      rows_returned_per_sec: Number(h.rates?.tup_returned_per_sec ?? 0),
+    })),
+  ];
 
   // Window to the chosen range, anchored on the newest point so the chart does
   // not empty out if the clock on this machine drifts.
@@ -160,7 +155,7 @@ export default function OverviewPage() {
     : 0;
   const cutoff = newest - Number(range) * 60_000;
   const windowed = allPoints.filter((p) => new Date(p.captured_at).getTime() >= cutoff);
-  const points = windowed.length > 1 ? windowed : allPoints;
+  const points = windowed;
 
   const stackPoints = points.map((p) => ({
     ...p,
@@ -180,11 +175,14 @@ export default function OverviewPage() {
   const hitValues = points.map((p) => p.cache_hit_ratio);
   const hitFloor = hitValues.length ? Math.max(0, Math.floor(Math.min(...hitValues) - 2)) : 0;
 
-  const m = latest?.metrics ?? {};
+  const snapshot = series.data?.points.at(-1);
+  const m = { ...snapshot, ...latest?.metrics };
+  const limit = Number(latest?.metrics?.max_connections ?? 0);
+  const hasSample = Boolean(snapshot || latest?.metrics);
   const rates = latest?.rates ?? {};
   const h = health.data;
-  const hitNow = Number(m.cache_hit_ratio ?? 0);
-  const connRatio = Number(m.backends_total ?? 0) / Math.max(Number(m.max_connections ?? 1), 1);
+  const hitNow = Number(m.cache_hit_ratio ?? (hitValues.at(-1) ?? 0) / 100);
+  const connRatio = limit ? Number(m.backends_total ?? 0) / limit : 0;
   const connTone = connRatio > 0.8 ? "critical" : connRatio > 0.6 ? "warn" : "neutral";
   const blockedCount = blocking.data?.blocking?.length ?? 0;
   const proposedCount = proposed.data?.length ?? 0;
@@ -218,7 +216,7 @@ export default function OverviewPage() {
       id: "suggestions",
       tone: "info",
       title: `${proposedCount} suggested change${proposedCount === 1 ? "" : "s"} waiting for review`,
-      body: "Nothing runs until you approve it, and each change can be undone.",
+      body: "Review the evidence and SQL before approving a change.",
       href: "/suggestions",
       cta: "Review",
     });
@@ -250,18 +248,12 @@ export default function OverviewPage() {
       ? "warn"
       : "ok";
   const problemCount = attention.filter((a) => a.tone !== "info").length;
-  const verdict =
-    worst === "ok"
-      ? attention.length
-        ? "Healthy, with changes to review."
-        : "Everything looks healthy."
-      : problemCount === 1
-        ? "One thing needs attention."
-        : `${problemCount} things need attention.`;
-  // A soft glow from the top-left corner in the status colour, rather than a flat wash:
-  // it signals state without turning the whole panel beige/pink in the light theme.
-  const glowVar = { ok: "--sev-ok", warn: "--sev-high", critical: "--sev-critical" }[worst];
-  const heroBg = `radial-gradient(120% 140% at 0% 0%, rgb(var(${glowVar}) / 0.13) 0%, rgb(var(${glowVar}) / 0) 60%)`;
+  const verdict = current?.enabled === false ? "Monitoring paused"
+    : health.isError ? "Health check unavailable"
+    : !h ? "Checking database health…"
+    : !problemCount ? "Your database is healthy"
+    : problemCount === 1 ? "One issue needs attention"
+    : `${problemCount} issues need attention`;
   const ringColor = { ok: t.status.ok, warn: t.status.warn, critical: t.status.critical }[worst];
 
   const streamTone = isStale || status === "error" ? "warn" : status === "live" ? "live" : "idle";
@@ -269,37 +261,22 @@ export default function OverviewPage() {
 
   return (
     <div className="space-y-5">
-      <Welcome />
-
-      {/* ---- verdict -------------------------------------------------- */}
-      <section className="card relative overflow-hidden" aria-label="Health summary">
-        <div className="absolute inset-0" style={{ background: heroBg }} aria-hidden />
-        <div className="relative grid gap-8 p-6 sm:p-8 grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
-          <div className="flex flex-col justify-center gap-7">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-mist-300">{current?.name}</span>
-                {current?.server_version && <Pill tone="info">PostgreSQL {current.server_version}</Pill>}
-                {current?.kind === "sandbox" && <Pill tone="low">Sandbox</Pill>}
-                {!current?.can_apply && <Pill tone="info">Observe only</Pill>}
-              </div>
-              <div className="mt-6 flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:gap-6">
-                {h ? (
-                  <ScoreRing value={h.score} color={ringColor} label="health" size={116} />
-                ) : (
-                  <Skeleton className="h-[116px] w-[116px] !rounded-full" />
-                )}
-                <div>
-                  <h1 className="text-2xl font-semibold leading-tight text-mist-100 sm:text-3xl">{verdict}</h1>
-                  <p className="mt-2 flex items-center gap-2 text-xs text-mist-400">
-                    <LiveDot tone={streamTone} />
-                    {status === "live" ? "Live" : status === "error" ? "Reconnecting" : "Connecting"}
-                    {h && <span>· {h.checks.length} health checks</span>}
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
+      <section className="panorama" aria-label="Health summary">
+        <Landscape />
+        <div className="health-copy">
+          <div className="flex items-center gap-2.5 text-xs text-mist-300">
+            <LiveDot tone={streamTone} />
+            <span>{current?.enabled === false ? "Paused" : isStale ? "Stale" : status === "live" ? "Live" : status === "error" ? "Reconnecting" : "Connecting"}</span>
+            <span aria-hidden>·</span>
+            <span>PostgreSQL {current?.server_version?.split(" ")[0]}</span>
+            {!current?.can_apply && <Pill tone="info">Observe only</Pill>}
+          </div>
+          <h1>{verdict}</h1>
+          <div className="mb-6 mt-2 flex gap-2 text-sm text-mist-300">
+            {h && <><strong className="tnum" style={{ color: ringColor }}>Health score {h.score}/100</strong>
+              <span aria-hidden>·</span><a className="hover:underline" href="#checks">{h.checks.length} checks</a></>}
+          </div>
+          <div className="flex flex-wrap gap-2">
               {proposedCount > 0 ? (
                 <Link href="/suggestions" className="btn-primary h-10 px-5">
                   Review {proposedCount} suggestion{proposedCount === 1 ? "" : "s"}
@@ -315,22 +292,16 @@ export default function OverviewPage() {
                   {analyze.isPending ? "Analyzing…" : "Find optimizations"}
                 </button>
               )}
-              <Link href="/help" className="btn-default h-10 px-5">
-                How it works
-              </Link>
-            </div>
+            <Link className="btn-default h-10" href="/queries">Explore queries</Link>
           </div>
+        </div>
+      </section>
 
-          <div className="rounded-2xl bg-ink-900 p-2 shadow-panel">
-            <h2 className="px-4 pb-1 pt-3 font-display text-sm font-semibold text-mist-100">
-              {attention.length ? "What to look at" : "Nothing needs your attention"}
+      {attention.length > 0 && (
+          <div className="card px-2 py-1">
+            <h2 className="sr-only">
+              Needs review
             </h2>
-            {attention.length === 0 && (
-              <p className="px-4 pb-4 text-xs leading-relaxed text-mist-400">
-                Every health check passed and there are no changes waiting. Come back after your
-                workload changes, or run an analysis to double-check.
-              </p>
-            )}
             <ul className="divide-y divide-ink-700/70">
               {attention.slice(0, 5).map((a) => (
                 <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:flex-nowrap">
@@ -361,11 +332,10 @@ export default function OverviewPage() {
               </p>
             )}
           </div>
-        </div>
-      </section>
+      )}
 
       {/* ---- key numbers --------------------------------------------- */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="metrics-row grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatTile
           label="Transactions per second"
           info={<Info term="tps" />}
@@ -378,10 +348,11 @@ export default function OverviewPage() {
         <StatTile
           label="Cache hit ratio"
           info={<Info term="cache_hit" />}
-          value={pct(hitNow)}
+          value={hasSample ? pct(hitNow) : "…"}
           tone={hitNow < 0.9 ? "warn" : "ok"}
           footer={
-            hitNow >= 0.99 ? "Excellent: reads come from memory" : hitNow >= 0.95 ? "Good" : "Low: more reads are hitting disk"
+            !hasSample ? "Waiting for a sample" : hitNow >= 0.99 ? "High buffer hit rate"
+              : hitNow >= 0.95 ? "Steady buffer usage" : "Check query access patterns"
           }
         >
           <Sparkline values={spark("cache_hit_ratio")} color={t.series.aqua} height={40} />
@@ -389,18 +360,18 @@ export default function OverviewPage() {
         <StatTile
           label="Connections"
           info={<Info term="connections" />}
-          value={num(Number(m.backends_total ?? 0))}
-          unit={`of ${num(Number(m.max_connections ?? 0))}`}
+          value={hasSample ? num(Number(m.backends_total)) : "…"}
+          unit={limit ? `of ${num(limit)}` : undefined}
           tone={connTone}
           footer={`${num(Number(m.backends_active ?? 0))} active, ${num(Number(m.backends_idle_in_tx ?? 0))} idle in transaction`}
         >
-          <div className="pt-3">
+          {limit > 0 && <div className="pt-3">
             <Meter ratio={connRatio} tone={connTone} />
-          </div>
+          </div>}
         </StatTile>
         <StatTile
           label="Database size"
-          value={bytes(Number(m.database_size_bytes ?? 0))}
+          value={hasSample ? bytes(Number(m.database_size_bytes)) : "…"}
           footer={
             <span className="inline-flex items-center gap-1.5">
               Longest open transaction {seconds(Number(m.longest_xact_seconds ?? 0))}
@@ -409,7 +380,7 @@ export default function OverviewPage() {
           }
         >
           <p className="pt-1 text-2xs text-mist-400">
-            {compact(Number(rates.tup_returned_per_sec ?? 0))} rows read per second
+            {compact(Number(rates.tup_returned_per_sec ?? snapshot?.rows_returned_per_sec ?? 0))} rows read per second
           </p>
         </StatTile>
       </div>
@@ -552,7 +523,7 @@ export default function OverviewPage() {
       </div>
 
       {/* ---- all health checks --------------------------------------- */}
-      <section className="card-pad">
+      <section id="checks" className="card-pad">
         <SectionTitle
           title="All health checks"
           hint="Open a check to see what it measures and what the value means."
@@ -629,6 +600,7 @@ export default function OverviewPage() {
           </div>
         </section>
       )}
+      <Welcome />
     </div>
   );
 }

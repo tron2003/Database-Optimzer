@@ -1,0 +1,280 @@
+/* Tailwind consumes space-separated RGB. The panorama and its swatches
+   use the same pigments, including when previewing a different theme. */
+:root, [data-swatch=moss] {
+  color-scheme: light;
+  --ink-950: 247 247 241;
+  --ink-900: 255 254 250;
+  --ink-850: 246 246 240;
+  --ink-800: 237 239 230;
+  --ink-700: 223 226 216;
+  --ink-600: 195 201 189;
+  --mist-100: 31 48 40;
+  --mist-200: 44 58 50;
+  --mist-300: 62 80 70;
+  --mist-400: 86 99 90;
+  --mist-500: 97 110 100;
+  --accent: 49 98 79;
+  --accent-dim: 35 76 60;
+  --accent-glow: var(--accent-dim);
+  --accent-ink: 255 255 252;
+  --accent-soft: 224 235 220;
+  --sev-critical: 174 53 51;
+  --sev-high: 163 74 31;
+  --sev-medium: 140 84 19;
+  --sev-low: 34 111 103;
+  --sev-info: var(--mist-400);
+  --sev-ok: 40 113 78;
+  --series-1: var(--accent);
+  --series-2: 189 99 62;
+  --series-3: 121 158 145;
+  --series-4: 112 97 140;
+  --sky: #f0efe2;
+  --ridge: #507968;
+  --deep: #25483d;
+  --snow: #faf8ee;
+  --sun: #de8061;
+  --shadow-panel: 0 0 0 1px rgb(var(--ink-700)), 0 3px 8px rgb(35 45 32 / .025);
+  --shadow-float: 0 0 0 1px rgb(var(--ink-700)), 0 18px 36px -12px rgb(10 26 21 / .26);
+  --rail: 222px;
+  --serif: Georgia, "Times New Roman", serif;
+}
+
+:root[data-theme=sakura], [data-swatch=sakura] {
+  --ink-950: 250 245 243;
+  --ink-900: 255 252 249;
+  --ink-850: 251 244 243;
+  --ink-800: 246 235 234;
+  --ink-700: 235 220 216;
+  --ink-600: 211 190 187;
+  --mist-100: 65 40 47;
+  --mist-200: 76 49 58;
+  --mist-300: 92 65 72;
+  --mist-400: 113 82 89;
+  --mist-500: 125 96 100;
+  --accent: 150 69 91;
+  --accent-dim: 115 49 70;
+  --accent-soft: 244 222 224;
+  --sky: #f7e7e2;
+  --ridge: #b47383;
+  --deep: #64414b;
+  --snow: #fff8f3;
+  --sun: #e58272;
+}
+
+:root[data-theme=indigo], [data-swatch=indigo] {
+  --ink-950: 241 245 248;
+  --ink-900: 251 253 255;
+  --ink-850: 240 244 249;
+  --ink-800: 232 239 246;
+  --ink-700: 217 226 235;
+  --ink-600: 188 204 218;
+  --mist-100: 30 49 72;
+  --mist-200: 35 57 82;
+  --mist-300: 55 75 95;
+  --mist-400: 79 99 119;
+  --mist-500: 92 110 130;
+  --accent: 53 91 135;
+  --accent-dim: 34 65 103;
+  --accent-soft: 222 233 246;
+  --sky: #e6edf3;
+  --ridge: #547ba0;
+  --deep: #243f61;
+  --snow: #f9ffff;
+  --sun: #eba874;
+}
+
+:root[data-theme=sumi], [data-swatch=sumi] {
+  color-scheme: dark;
+  --ink-950: 22 29 28;
+  --ink-900: 32 41 39;
+  --ink-850: 37 47 45;
+  --ink-800: 43 55 52;
+  --ink-700: 55 68 65;
+  --ink-600: 76 94 90;
+  --mist-100: 245 242 227;
+  --mist-200: 223 230 224;
+  --mist-300: 198 211 206;
+  --mist-400: 174 189 183;
+  --mist-500: 155 174 166;
+  --accent: 163 203 188;
+  --accent-dim: 183 221 202;
+  --accent-soft: 50 73 66;
+  --accent-ink: 17 32 26;
+  --sev-critical: 255 150 139;
+  --sev-high: 247 172 114;
+  --sev-medium: 235 194 125;
+  --sev-low: 118 206 199;
+  --sev-ok: 147 211 175;
+  --sky: #283834;
+  --ridge: #819b95;
+  --deep: #101e20;
+  --snow: #a0b3ae;
+  --sun: #efe2b8;
+}
+
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 20;
+  width: var(--rail);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: rgb(var(--ink-900));
+  border-right: 1px solid rgb(var(--ink-700));
+  padding: 30px 18px 24px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: 10px;
+  font: 22px/.94 var(--serif);
+  letter-spacing: -.035em;
+  color: rgb(var(--mist-100));
+}
+.brand svg, .compact-logo { color: rgb(var(--accent)); }
+.rail-label {
+  margin: 48px 0 12px 14px;
+  color: rgb(var(--mist-500));
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .15em;
+  text-transform: uppercase;
+}
+.workspace-nav { display: grid; gap: 5px; }
+.workspace-nav a {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 540;
+  color: rgb(var(--mist-400));
+}
+.workspace-nav a:hover, .theme-picker button:hover, .help-control:hover { background: rgb(var(--ink-850)); }
+.workspace-nav a[aria-current], .theme-picker button[aria-pressed=true] {
+  background: rgb(var(--accent-soft));
+  color: rgb(var(--accent-glow));
+  font-weight: 650;
+}
+.theme-picker { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.theme-picker button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 10px;
+  color: rgb(var(--mist-300));
+  font-size: 13px;
+}
+.swatch {
+  width: 100%;
+  height: 34px;
+  border-radius: 6px;
+  background:
+    linear-gradient(155deg, transparent 62%, var(--deep) 63%),
+    radial-gradient(circle at 57% 39%, var(--sun) 0 6px, transparent 6.5px),
+    linear-gradient(30deg, var(--ridge) 37%, transparent 38%), var(--sky);
+}
+.workspace { margin-left: var(--rail); padding: 0 clamp(20px, 3vw, 56px); }
+.topbar {
+  max-width: 1520px;
+  margin: auto;
+  height: 86px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.compact-logo { display: none; }
+.search-control, .help-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgb(var(--mist-400));
+  padding: 8px;
+  font-size: 14px;
+  border-radius: 8px;
+}
+.search-control kbd { border: 1px solid rgb(var(--ink-600)); border-radius: 5px; padding: 1px 5px; font-size: 11px; }
+.search-control:hover { color: rgb(var(--accent)); }
+.panorama {
+  background: var(--sky);
+  overflow: hidden;
+  position: relative;
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 1px rgb(var(--mist-100)/.06);
+}
+.landscape {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 68%;
+  height: 100%;
+  mask-image: linear-gradient(to right, transparent 4%, black 47%);
+  pointer-events: none;
+}
+.petals, .night-sky { display: none; }
+[data-theme=sakura] .petals, [data-theme=sumi] .night-sky { display: block; }
+.health-copy { position: relative; padding: clamp(26px, 3vw, 48px); }
+.workspace h1 {
+  font: 400 clamp(32px, 3.2vw, 50px)/1.12 var(--serif);
+  letter-spacing: -.04em;
+  color: rgb(var(--mist-100));
+}
+.panorama h1 { margin-top: 16px; max-width: 57%; }
+.workspace h2 { font: 400 23px/1.18 var(--serif); letter-spacing: -.025em; }
+.btn-primary, .btn-default, .btn-danger, .input, .seg { border-radius: 9px; }
+.seg-item { border-radius: 6px; }
+.card, .card-pad { min-width: 0; border-radius: 15px; }
+.metrics-row .card-pad { padding: 20px; }
+.metrics-row .label { font-size: 14px; font-weight: 600; }
+.metrics-row .tnum { font-size: 36px; font-weight: 500; }
+.metrics-row .card-pad > :last-child { margin-top: auto; }
+@media (max-width: 1100px) {
+  .sidebar { position: static; width: 100%; padding: 10px 16px; flex-direction: row; align-items: center; gap: 10px; border: 0; border-bottom: 1px solid rgb(var(--ink-700)); }
+  .brand, .rail-label, .theme-picker button > span:last-child { display: none; }
+  .workspace-nav { display: flex; overflow-x: auto; flex: 1; }
+  .workspace-nav a { padding: 9px; font-size: 14px; gap: 6px; }
+  .theme-picker { display: flex; gap: 2px; }
+  .theme-picker button { padding: 5px; border-radius: 50%; min-width: 33px; }
+  .swatch { height: 23px; border-radius: 50%; }
+  .compact-logo { display: block; }
+  .workspace { margin: 0; }
+  .topbar { height: 70px; }
+}
+@media (min-width: 761px) and (max-width: 970px) {
+  .workspace-nav a { flex-direction: column; font-size: 13px; gap: 3px; }
+  .workspace-nav { justify-content: space-around; }
+}
+@media (max-width: 760px) {
+  .workspace-nav { scrollbar-width: none; }
+  .workspace { padding: 0 14px; }
+  .sidebar { padding: 8px; }
+  .workspace-nav a { padding: 8px 6px; flex-direction: column; font-size: 12px; gap: 3px; }
+  .theme-picker { display: grid; gap: 0; }
+  .theme-picker button { padding: 3px; min-width: 29px; }
+  .health-copy { padding: 22px 18px 128px; }
+  .panorama h1 { max-width: none; }
+  .landscape { height: 150px; width: 100%; mask-image: linear-gradient(transparent, black 36%); }
+  .card-pad { padding: 17px; }
+  .topbar { gap: 6px; }
+  .help-control, .search-control { padding: 5px; }
+}
+@media (max-width: 480px) {
+  .workspace-nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; }
+  .workspace-nav a { flex-direction: row; padding: 8px 2px; justify-content: center; }
+  .workspace-nav svg { width: 14px; }
+  .sidebar { gap: 3px; padding: 5px; }
+  .theme-picker button { min-width: 32px; padding: 4px; }
+  .health-copy .btn-primary, .health-copy .btn-default { padding-inline: 12px; }
+}
+@media (max-width: 362px) {
+  .workspace-nav svg { display: none; }
+}
+@media (min-width: 480px) and (max-width: 760px) {
+  .landscape { height: 205px; }
+  .health-copy { padding-bottom: 175px; }
+}

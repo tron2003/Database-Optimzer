@@ -2,105 +2,65 @@
 
 import { useSyncExternalStore } from "react";
 
-/**
- * Theme state and the Chart.js palette.
- *
- * The page theme lives on <html data-theme>. Chart.js draws to a canvas and
- * cannot read CSS variables, so the chart colours are mirrored here and picked
- * by the current mode. Keep the series values in step with globals.css; both
- * sets were run through the palette validator against their own surface.
- */
-export type Mode = "light" | "dark";
+export const themes = {
+  moss: { name: "Moss", series: ["#39715e", "#bd633e", "#799e91", "#70618c"] },
+  sakura: { name: "Sakura", series: ["#a04e64", "#99703a", "#608d84", "#8267a0"] },
+  indigo: { name: "Indigo", series: ["#355b87", "#b56a3e", "#599999", "#7560a2"] },
+  sumi: { name: "Sumi", series: ["#a3cbbc", "#edaa79", "#77a4c4", "#bba3cc"] },
+} as const;
 
-export interface ChartTheme {
-  mode: Mode;
-  surface: string;
-  grid: string;
-  axis: string;
-  text: string;
-  textStrong: string;
-  crosshair: string;
-  tooltipBg: string;
-  tooltipBorder: string;
-  ringTrack: string;
-  series: { blue: string; orange: string; aqua: string; violet: string };
-  status: { ok: string; warn: string; critical: string };
-  fontFamily: string;
-}
+export type Theme = keyof typeof themes;
+export const themeIds = Object.keys(themes) as Theme[];
 
-const FONT = '"Figtree Variable", ui-sans-serif, system-ui, sans-serif';
-
-const LIGHT: ChartTheme = {
-  mode: "light",
-  surface: "#ffffff",
-  grid: "rgba(16, 24, 40, 0.07)",
-  axis: "#667085",
-  text: "#334155",
-  textStrong: "#0f1729",
-  crosshair: "rgba(15, 23, 41, 0.30)",
-  tooltipBg: "rgba(255, 255, 255, 0.98)",
-  tooltipBorder: "rgba(16, 24, 40, 0.10)",
-  ringTrack: "rgba(16, 24, 40, 0.07)",
-  series: { blue: "#2a78d6", orange: "#eb6834", aqua: "#1baf7a", violet: "#6250d6" },
-  status: { ok: "#1fa463", warn: "#eda100", critical: "#e34948" },
-  fontFamily: FONT,
-};
-
-const DARK: ChartTheme = {
-  mode: "dark",
-  surface: "#11151f",
-  grid: "rgba(154, 163, 184, 0.11)",
-  axis: "#7d869b",
-  text: "#d9deea",
-  textStrong: "#f0f2f7",
-  crosshair: "rgba(217, 222, 234, 0.30)",
-  tooltipBg: "rgba(23, 28, 41, 0.97)",
-  tooltipBorder: "rgba(255, 255, 255, 0.10)",
-  ringTrack: "rgba(154, 163, 184, 0.14)",
-  series: { blue: "#3987e5", orange: "#d95926", aqua: "#199e70", violet: "#9085e9" },
-  status: { ok: "#43c28a", warn: "#e8c04a", critical: "#f0556d" },
-  fontFamily: FONT,
-};
-
-const KEY = "dbopt.theme";
-
-export function getMode(): Mode {
-  if (typeof document === "undefined") return "light";
-  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+function current(): Theme {
+  const value = document.documentElement.dataset.theme as Theme;
+  return themeIds.includes(value) ? value : "moss";
 }
 
 function subscribe(callback: () => void) {
   const observer = new MutationObserver(callback);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-theme"],
-  });
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   return () => observer.disconnect();
 }
 
-export function useMode(): Mode {
-  return useSyncExternalStore(subscribe, getMode, () => "light");
+export function useTheme(): Theme {
+  return useSyncExternalStore(subscribe, current, (): Theme => "moss");
 }
 
-export function useChartTheme(): ChartTheme {
-  return useMode() === "dark" ? DARK : LIGHT;
-}
-
-export function setMode(mode: Mode) {
-  document.documentElement.dataset.theme = mode;
+export function setTheme(theme: Theme) {
+  document.documentElement.dataset.theme = theme;
   try {
-    window.localStorage.setItem(KEY, mode);
-  } catch {
-    /* non-fatal: the choice just won't persist */
-  }
+    localStorage.setItem("dbopt.theme", theme);
+  } catch { /* Session only */ }
 }
 
-/** `#rrggbb` + alpha → `rgba(...)`. */
+function chartPalette(id: Theme) {
+  const dark = id === "sumi";
+  const [blue, orange, aqua, violet] = themes[id].series;
+  return {
+    mode: dark ? "dark" : "light",
+    surface: dark ? "#202927" : "#fffefa",
+    grid: dark ? "#38423f" : "#e7e6df",
+    axis: dark ? "#b6bcb6" : "#666b67",
+    text: dark ? "#d8dfda" : "#47534e",
+    textStrong: dark ? "#f1f2ea" : "#202f29",
+    crosshair: dark ? "#647671" : "#9da89d",
+    tooltipBg: dark ? "#28332f" : "#fffefa",
+    tooltipBorder: dark ? "#45504c" : "#dbdfd8",
+    ringTrack: dark ? "#465653" : "rgba(38,59,51,.12)",
+    series: { blue, orange, aqua, violet },
+    status: { ok: blue, warn: dark ? "#efbf80" : "#ae6426", critical: dark ? "#fd9582" : "#ac4333" },
+    fontFamily: '"Figtree Variable", ui-sans-serif, system-ui, sans-serif',
+  };
+}
+
+export type ChartTheme = ReturnType<typeof chartPalette>;
+const palettes = Object.fromEntries(themeIds.map(id => [id, chartPalette(id)]));
+export function useChartTheme(): ChartTheme {
+  return palettes[useTheme()];
+}
+
 export function withAlpha(hex: string, alpha: number): string {
-  const h = hex.replace("#", "");
-  const n = parseInt(h, 16);
-  const r = (n >> 16) & 255;
-  const g = (n >> 8) & 255;
-  const b = n & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  const n = parseInt(hex.replace("#", ""), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }

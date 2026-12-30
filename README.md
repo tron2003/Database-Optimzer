@@ -241,6 +241,14 @@ sandbox/
 
 ---
 
+## Appearance
+
+Pick **Moss**, **Sakura**, **Indigo** or **Sumi** under Appearance in the sidebar.
+Small screens show the four landscape swatches beside the navigation.
+Use Ctrl+K (Cmd+K on macOS) and search for a theme by name. Your choice
+is stored in the browser. New visits use Moss or Sumi based on the system
+light or dark preference.
+
 ## Development
 
 ```

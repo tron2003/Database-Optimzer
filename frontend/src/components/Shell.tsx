@@ -7,7 +7,7 @@ import { CommandPalette } from "./CommandPalette";
 import { Icon, LogoMark, type IconName } from "./Icons";
 import { useConnection } from "./Providers";
 import { relativeTime } from "@/lib/format";
-import { setMode, useMode } from "@/lib/theme";
+import { setTheme, themeIds, themes, useTheme } from "@/lib/theme";
 
 const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: "/", label: "Overview", icon: "overview" },
@@ -36,19 +36,18 @@ export function LiveDot({ tone }: { tone: "live" | "warn" | "error" | "idle" }) 
   );
 }
 
-function ThemeToggle() {
-  const mode = useMode();
-  const next = mode === "dark" ? "light" : "dark";
+function ThemePicker() {
+  const theme = useTheme();
   return (
-    <button
-      type="button"
-      onClick={() => setMode(next)}
-      aria-label={`Switch to ${next} theme`}
-      title={`Switch to ${next} theme`}
-      className="flex h-9 w-9 items-center justify-center rounded-full text-mist-400 transition-colors hover:bg-ink-800 hover:text-mist-100"
-    >
-      <Icon name={mode === "dark" ? "sun" : "moon"} className="h-[18px] w-[18px]" />
-    </button>
+    <div className="theme-picker" role="group" aria-label="Choose theme">
+      {themeIds.map(id => (
+        <button key={id} type="button" aria-pressed={id === theme} onClick={() => setTheme(id)}
+          aria-label={themes[id].name + " theme"} title={themes[id].name + " theme"}>
+          <span className="swatch" data-swatch={id} />
+          <span>{themes[id].name}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -68,7 +67,7 @@ function ConnectionChip() {
 
   return (
     <label
-      className="relative flex h-9 items-center gap-2 rounded-full bg-ink-800 pl-3 pr-2 text-xs font-semibold text-mist-100"
+      className="relative flex h-10 items-center gap-2 rounded-xl border border-ink-700 bg-ink-900 pl-3 pr-2 text-xs font-semibold text-mist-100"
       title={
         current?.last_error
           ? `Collector error: ${current.last_error}`
@@ -82,12 +81,11 @@ function ConnectionChip() {
       <select
         value={connectionId ?? ""}
         onChange={(e) => setConnectionId(e.target.value)}
-        className="max-w-[9.5rem] cursor-pointer appearance-none truncate bg-transparent pr-5 text-xs font-semibold text-mist-100 focus:outline-none"
+        className="max-w-[37vw] sm:max-w-[16rem] cursor-pointer appearance-none truncate bg-transparent pr-5 text-xs font-semibold text-mist-100 focus:outline-none"
       >
         {connections.map((c) => (
           <option key={c.id} value={c.id}>
             {c.name}
-            {c.kind === "sandbox" ? " (sandbox)" : ""}
           </option>
         ))}
       </select>
@@ -124,92 +122,45 @@ export function Shell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
 
-      <header className="sticky top-0 z-30 px-3 pt-3 sm:px-6 sm:pt-4">
-        <div className="mx-auto flex max-w-[1380px] items-center gap-2 rounded-full bg-ink-900/90 p-1.5 pl-3 shadow-float backdrop-blur-xl sm:gap-3">
-          <Link href="/" className="flex shrink-0 items-center gap-2.5 pr-1" aria-label="Database Optimizer home">
-            <LogoMark className="h-8 w-8" />
-            <span className="hidden font-display text-sm font-semibold leading-none text-mist-100 xl:block">
-              Database Optimizer
-            </span>
-          </Link>
-
-          <nav className="hidden flex-1 items-center justify-center gap-0.5 lg:flex" aria-label="Main">
-            {NAV.map((item) => {
-              const active = isActive(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={active ? "page" : undefined}
-                  className={`flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors ${
-                    active
-                      ? "bg-mist-100 text-ink-900"
-                      : "text-mist-400 hover:bg-ink-800 hover:text-mist-100"
-                  }`}
-                >
-                  <Icon name={item.icon} className="h-4 w-4" />
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
-
-          <div className="ml-auto flex items-center gap-1 lg:ml-0">
-            <button
-              type="button"
-              onClick={() => setPalette(true)}
-              className="hidden h-9 items-center gap-2 rounded-full bg-ink-800 pl-3 pr-2 text-xs text-mist-400 transition-colors hover:text-mist-100 md:flex"
-              aria-label="Open command palette"
-            >
-              <Icon name="search" className="h-4 w-4" />
-              Search
-              <kbd className="rounded-md bg-ink-900 px-1.5 py-0.5 font-mono text-[11px]">Ctrl K</kbd>
-            </button>
-            <Link
-              href="/help"
-              aria-label="How it works"
-              title="How it works"
-              className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-ink-800 hover:text-mist-100 ${
-                pathname === "/help" ? "bg-ink-800 text-mist-100" : "text-mist-400"
-              }`}
-            >
-              <Icon name="help" className="h-[18px] w-[18px]" />
-            </Link>
-            <ThemeToggle />
-            <ConnectionChip />
-          </div>
-        </div>
-
-        {/* Navigation below the large breakpoint: a scrolling row of pills. */}
-        <nav
-          className="mx-auto mt-2 flex max-w-[1380px] gap-1 overflow-x-auto pb-1 lg:hidden"
-          aria-label="Main"
-        >
+      <aside className="sidebar">
+        <Link href="/" className="brand" aria-label="Database Optimizer home">
+          <LogoMark className="h-10 w-10" />
+          <span>Database<br />Optimizer</span>
+        </Link>
+        <p className="rail-label">Workspace</p>
+        <nav aria-label="Main" className="workspace-nav">
           {NAV.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              aria-current={isActive(item.href) ? "page" : undefined}
-              className={`flex shrink-0 items-center gap-2 rounded-full px-3.5 py-2 text-xs font-semibold ${
-                isActive(item.href)
-                  ? "bg-mist-100 text-ink-900"
-                  : "bg-ink-900/80 text-mist-400 shadow-panel"
-              }`}
-            >
-              <Icon name={item.icon} className="h-4 w-4" />
+            <Link key={item.href} href={item.href} aria-current={isActive(item.href) ? "page" : undefined}>
+              <Icon name={item.icon} className="h-[19px] w-[19px]" />
               {item.label}
             </Link>
           ))}
         </nav>
-      </header>
-
-      <main
-        id="main"
-        className="mx-auto max-w-[1380px] px-3 pb-16 pt-6 sm:px-6 lg:pt-8"
-      >
-        {children}
-      </main>
-
+        <div className="mt-auto">
+          <p className="rail-label">Appearance</p>
+          <ThemePicker />
+        </div>
+      </aside>
+      <div className="workspace">
+        <header className="topbar">
+          <Link href="/" aria-label="Home" className="compact-logo"><LogoMark /></Link>
+          <ConnectionChip />
+          <div className="ml-auto flex items-center gap-2">
+            <button type="button" onClick={() => setPalette(true)} className="search-control"
+              aria-label="Open command palette">
+              <Icon name="search" className="h-4 w-4" />
+              <span className="hidden sm:block">Search</span>
+              <kbd className="hidden sm:block">Ctrl K</kbd>
+            </button>
+            <Link href="/help" aria-label="How it works" title="How it works" className="help-control">
+              <Icon name="help" className="h-5 w-5" />
+            </Link>
+          </div>
+        </header>
+        <main id="main" className="mx-auto max-w-[1520px] pb-16">
+          {children}
+        </main>
+      </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
     </div>
   );

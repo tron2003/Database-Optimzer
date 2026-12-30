@@ -1,17 +1,5 @@
 import type { Config } from "tailwindcss";
 
-/**
- * Design tokens.
- *
- * Direction: a bright, airy "lab report" look. Porcelain canvas, white panels
- * lifted by soft shadow, one confident blue, and type with some character:
- * Bricolage Grotesque for headlines and big numbers, Figtree for reading.
- *
- * Every colour is a CSS variable (see globals.css) so light and dark are two
- * value sets for the same names. The `ink` scale is surfaces (950 page → 600
- * strong line) and `mist` is text (100 strongest → 500 quietest) — they keep
- * their names in both themes, which is why pages did not need rewriting.
- */
 const v = (name: string) => `rgb(var(--${name}) / <alpha-value>)`;
 
 const config: Config = {

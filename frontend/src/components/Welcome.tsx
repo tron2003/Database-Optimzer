@@ -17,7 +17,7 @@ const STEPS = [
   },
   {
     title: "Review",
-    body: "Every suggestion shows the exact SQL, what it costs, and how to undo it.",
+    body: "Review the evidence, estimated cost and any available undo statement.",
   },
   {
     title: "Approve",

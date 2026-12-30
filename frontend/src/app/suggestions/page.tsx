@@ -291,7 +291,7 @@ function SuggestionCard({
   });
 
   const sev = SEV[suggestion.severity];
-  const decided = ["applied", "rejected"].includes(suggestion.status);
+  const decided = ["approved", "applied", "rejected"].includes(suggestion.status);
   const close = () => {
     setConfirming(false);
     setResult(null);

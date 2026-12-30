@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon, type IconName } from "./Icons";
 import { useConnection } from "./Providers";
-import { setMode, useMode } from "@/lib/theme";
+import { setTheme, themeIds, themes } from "@/lib/theme";
 
 interface Command {
   id: string;
@@ -19,7 +19,6 @@ interface Command {
  */
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
-  const mode = useMode();
   const { connections, setConnectionId } = useConnection();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -35,13 +34,13 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       { id: "chat", label: "Console", hint: "Ask questions about this database", icon: "console", run: go("/chat") },
       { id: "connections", label: "Connections", hint: "Add or manage databases", icon: "connections", run: go("/connections") },
       { id: "help", label: "How it works", hint: "What this tool does and why it is safe", icon: "book", run: go("/help") },
-      {
-        id: "theme",
-        label: mode === "dark" ? "Switch to light theme" : "Switch to dark theme",
-        hint: "Appearance",
-        icon: mode === "dark" ? "sun" : "moon",
-        run: () => setMode(mode === "dark" ? "light" : "dark"),
-      },
+      ...themeIds.map<Command>((id) => ({
+        id: `theme-${id}`,
+        label: `Switch to ${themes[id].name}`,
+        hint: "Theme",
+        icon: id === "sumi" ? "moon" : "sun",
+        run: () => setTheme(id),
+      })),
       ...connections.map<Command>((c) => ({
         id: `db-${c.id}`,
         label: `Switch to ${c.name}`,
@@ -50,7 +49,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         run: () => setConnectionId(c.id),
       })),
     ];
-  }, [router, mode, connections, setConnectionId]);
+  }, [router, connections, setConnectionId]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
