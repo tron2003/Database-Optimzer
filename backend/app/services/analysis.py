@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -129,12 +129,12 @@ async def persist_suggestions(
 
 async def run_analysis(connection_id: uuid.UUID, pool: TargetPool) -> dict[str, Any]:
     """Gather, derive, persist. The deterministic path — no LLM involved."""
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     catalog = await gather_catalog(pool)
     drafts = derive_suggestions(catalog)
     counts = await persist_suggestions(connection_id, drafts)
 
-    elapsed = (datetime.now(timezone.utc) - started).total_seconds()
+    elapsed = (datetime.now(UTC) - started).total_seconds()
     log.info(
         "analysis for %s: %d drafts in %.2fs (%s)",
         connection_id,

@@ -244,7 +244,7 @@ sandbox/
 ## Development
 
 ```
-make test          # backend unit tests (70, no database required)
+make test          # backend unit tests (no database required)
 make lint          # ruff + tsc --noEmit
 make dev-backend   # uvicorn with reload
 make dev-frontend  # next dev
@@ -254,14 +254,14 @@ make logs          # follow backend logs
 
 ### Integration checks against a live database
 
-`backend/tests/integration/` holds two scripts that run against a real
+`backend/tests/integration/` holds two scripts and an opt-in pytest check that run against a real
 PostgreSQL instance rather than fixtures. They are not part of `make test`
 because they need a live server.
 
 ```bash
 # every catalog query, executed as the read-only monitor role
 python backend/tests/integration/check_catalog_queries.py \
-  "host=localhost port=5434 user=dbopt_monitor password=monitor dbname=shopdb"
+  "postgresql://dbopt_monitor:monitor@localhost:5434/shopdb"
 
 # the full loop: detect -> propose -> validate -> execute -> verify -> revert
 python backend/tests/integration/check_live.py \
@@ -275,6 +275,11 @@ allowlist, that the monitor role is genuinely unable to write, and that building
 the recommended index actually changes the plan from `Seq Scan` to `Index Scan`.
 On the bundled sandbox that step measures a 150–290× improvement on the
 order-detail query, then reverts it.
+
+To exercise both AI workflows with a stub provider and race two approvals,
+run `DBOPT_TEST_LIVE=1 python -m pytest backend/tests/integration -q` with
+the meta and sandbox DSNs set to **disposable** databases. This test creates
+a real index on the seeded orders table and removes it after verification.
 
 ### Known issues
 

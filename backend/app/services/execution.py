@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import asyncpg
 from sqlalchemy import select
@@ -66,9 +66,7 @@ async def approve_and_execute(
         if suggestion.status == SuggestionStatus.rejected:
             raise ExecutionRefused("this suggestion was rejected; un-reject it first")
         if not suggestion.statement:
-            raise ExecutionRefused(
-                "this suggestion is advisory and has no statement to execute"
-            )
+            raise ExecutionRefused("this suggestion is advisory and has no statement to execute")
         statement = suggestion.statement
         connection_id = suggestion.connection_id
 
@@ -100,7 +98,7 @@ async def approve_and_execute(
             approved_by=approved_by,
             note=note,
             statement=statement,
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
         )
         session.add(execution)
         await session.flush()
@@ -109,15 +107,13 @@ async def approve_and_execute(
         # Commit the claim with the audit row before opening the target connection.
         suggestion.status = SuggestionStatus.approved
 
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     error: str | None = None
     succeeded = False
 
     try:
         async with pool.acquire_apply(
-            statement_timeout_ms=DEFAULT_APPLY_TIMEOUT_MS
-            if check.requires_long_timeout
-            else 60_000
+            statement_timeout_ms=DEFAULT_APPLY_TIMEOUT_MS if check.requires_long_timeout else 60_000
         ) as conn:
             # No surrounding transaction: CONCURRENTLY forbids one.
             await conn.execute(statement)
@@ -127,7 +123,7 @@ async def approve_and_execute(
     except (TargetUnavailable, OSError) as exc:
         error = f"could not reach the target database: {exc}"
 
-    finished = datetime.now(timezone.utc)
+    finished = datetime.now(UTC)
     duration_ms = (finished - started).total_seconds() * 1000.0
 
     async with session_scope() as session:
@@ -196,7 +192,9 @@ async def _revert_for(suggestion_id: uuid.UUID) -> str | None:
         return row.revert_statement if row else None
 
 
-async def reject(connection_id: uuid.UUID, suggestion_id: uuid.UUID, *, note: str | None = None) -> None:
+async def reject(
+    connection_id: uuid.UUID, suggestion_id: uuid.UUID, *, note: str | None = None
+) -> None:
     async with session_scope() as session:
         row = await session.get(Suggestion, suggestion_id, with_for_update=True)
         if row is None or row.connection_id != connection_id:
@@ -221,11 +219,15 @@ async def reopen(connection_id: uuid.UUID, suggestion_id: uuid.UUID) -> None:
 async def execution_history(connection_id: uuid.UUID, limit: int = 100) -> list[Execution]:
     async with session_scope() as session:
         rows = (
-            await session.execute(
-                select(Execution)
-                .where(Execution.connection_id == connection_id)
-                .order_by(Execution.approved_at.desc())
-                .limit(limit)
+            (
+                await session.execute(
+                    select(Execution)
+                    .where(Execution.connection_id == connection_id)
+                    .order_by(Execution.approved_at.desc())
+                    .limit(limit)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         return list(rows)

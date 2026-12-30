@@ -112,8 +112,7 @@ def redact_plan(plan: object) -> object:
                     out[key] = _lexical_redact(value)
                 elif isinstance(value, list):
                     out[key] = [
-                        _lexical_redact(v) if isinstance(v, str) else redact_plan(v)
-                        for v in value
+                        _lexical_redact(v) if isinstance(v, str) else redact_plan(v) for v in value
                     ]
                 else:
                     out[key] = redact_plan(value)
@@ -126,8 +125,18 @@ def redact_plan(plan: object) -> object:
 
 
 _PRIVATE_FIELDS = {"usename", "blocked_user", "blocking_user", "client_addr", "error"}
-_SQL_FIELDS = {"sql", "query", "blocked_query", "blocking_query", "definition", "indexes",
-               "indexdef", "query_text", "statement", "plan"}
+_SQL_FIELDS = {
+    "sql",
+    "query",
+    "blocked_query",
+    "blocking_query",
+    "definition",
+    "indexes",
+    "indexdef",
+    "query_text",
+    "statement",
+    "plan",
+}
 _SECRET_RE = re.compile(r"(?i)\b(password|token|api[_-]?key|secret)\s*[:=]\s*\S+")
 
 
@@ -149,9 +158,17 @@ def redact_chat(value: object, field: str = "", *, sql: bool = False) -> object:
         except Exception:
             return "[redacted SQL]"
         for token in reversed(tokens):
-            if token.name in {"SCONST", "USCONST", "BCONST", "XCONST", "ICONST", "FCONST",
-                              "SQL_COMMENT", "C_COMMENT"}:
-                value = value[:token.start] + "?" + value[token.end + 1:]
+            if token.name in {
+                "SCONST",
+                "USCONST",
+                "BCONST",
+                "XCONST",
+                "ICONST",
+                "FCONST",
+                "SQL_COMMENT",
+                "C_COMMENT",
+            }:
+                value = value[: token.start] + "?" + value[token.end + 1 :]
     else:
         value = _lexical_redact(value)
     return _SECRET_RE.sub(r"\1=[redacted]", redact_text(value))

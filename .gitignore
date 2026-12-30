@@ -1,6 +1,7 @@
 .env
 .env.local
 *.pyc
+*.egg-info/
 __pycache__/
 .venv/
 venv/

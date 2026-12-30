@@ -14,8 +14,9 @@ Arguments are coerced and bounded here. A model that asks for a limit of
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from app.analysis import health as health_mod
 from app.collector import queries as q

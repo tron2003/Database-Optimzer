@@ -1,6 +1,6 @@
 """End-to-end check against a live database using the real asyncpg path.
 
-Exercises the two queries the psycopg harness could not rewrite, then runs the
+Exercises statement statistics and exact bloat measurement, then runs the
 full analysis pipeline and asserts it finds the problems that 02-schema.sql
 deliberately planted.
 """
@@ -38,7 +38,7 @@ async def main() -> None:
     global failures
     conn = await asyncpg.connect(DSN)
 
-    print("--- queries the psycopg harness could not rewrite ---")
+    print("--- statement statistics and exact bloat ---")
     try:
         rows = await conn.fetch(q.TOP_STATEMENTS, 20)
         check(True, f"TOP_STATEMENTS executed, {len(rows)} row(s)")

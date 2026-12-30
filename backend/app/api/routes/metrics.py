@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -37,17 +37,21 @@ async def metrics_series(
     session: AsyncSession = Depends(get_session),
 ):
     """Stored snapshots, converted from cumulative counters to per-second rates."""
-    since = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    since = datetime.now(UTC) - timedelta(minutes=minutes)
     rows = (
-        await session.execute(
-            select(MetricSnapshot)
-            .where(
-                MetricSnapshot.connection_id == target.row.id,
-                MetricSnapshot.captured_at >= since,
+        (
+            await session.execute(
+                select(MetricSnapshot)
+                .where(
+                    MetricSnapshot.connection_id == target.row.id,
+                    MetricSnapshot.captured_at >= since,
+                )
+                .order_by(MetricSnapshot.captured_at)
             )
-            .order_by(MetricSnapshot.captured_at)
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     points: list[MetricPoint] = []
     previous: MetricSnapshot | None = None
@@ -97,8 +101,10 @@ async def metrics_current(target: ResolvedConnection = Depends(get_target)):
     hit = int(db.get("blks_hit") or 0)
     read = int(db.get("blks_read") or 0)
     return {
-        "captured_at": datetime.now(timezone.utc).isoformat(),
-        "database": {k: (v if not isinstance(v, datetime) else v.isoformat()) for k, v in db.items()},
+        "captured_at": datetime.now(UTC).isoformat(),
+        "database": {
+            k: (v if not isinstance(v, datetime) else v.isoformat()) for k, v in db.items()
+        },
         "activity": dict(act),
         "max_connections": int(max_conn),
         "cache_hit_ratio": (hit / (hit + read)) if (hit + read) else 1.0,
@@ -130,13 +136,17 @@ async def health(
     # Rates need two points; take them from the last two stored snapshots.
     rates: dict[str, float] = {}
     rows = (
-        await session.execute(
-            select(MetricSnapshot)
-            .where(MetricSnapshot.connection_id == target.row.id)
-            .order_by(MetricSnapshot.captured_at.desc())
-            .limit(2)
+        (
+            await session.execute(
+                select(MetricSnapshot)
+                .where(MetricSnapshot.connection_id == target.row.id)
+                .order_by(MetricSnapshot.captured_at.desc())
+                .limit(2)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     if len(rows) == 2:
         newer, older = rows[0], rows[1]
         elapsed = (newer.captured_at - older.captured_at).total_seconds()
@@ -149,7 +159,7 @@ async def health(
             }
 
     result = health_mod.evaluate(metrics, rates)
-    return HealthOut(**result, captured_at=datetime.now(timezone.utc))
+    return HealthOut(**result, captured_at=datetime.now(UTC))
 
 
 @router.get("/activity/blocking")

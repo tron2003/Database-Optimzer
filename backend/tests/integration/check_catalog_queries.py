@@ -4,10 +4,11 @@ Executed as dbopt_monitor, so it also proves the read-only role actually has
 the privileges each query needs.
 """
 
+import asyncio
 import pathlib
 import sys
 
-import psycopg
+import asyncpg
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from app.collector import queries as q  # noqa: E402
@@ -24,6 +25,7 @@ CASES = [
     ("STATEMENT_BY_ID", q.STATEMENT_BY_ID, (1,)),
     ("BLOCKING_TREE", q.BLOCKING_TREE, ()),
     ("LONG_RUNNING", q.LONG_RUNNING, (30.0,)),
+    ("RELATION_NAMES", q.RELATION_NAMES, ()),
     ("TABLE_STATS", q.TABLE_STATS, (50,)),
     ("INDEX_STATS", q.INDEX_STATS, ()),
     ("UNINDEXED_FOREIGN_KEYS", q.UNINDEXED_FOREIGN_KEYS, ()),
@@ -35,24 +37,26 @@ CASES = [
 failures = 0
 results = {}
 
-with psycopg.connect(DSN) as conn:
-    for name, sql, params in CASES:
-        # asyncpg uses $1; psycopg uses %s. Rewrite for this harness only.
-        text = sql
-        for i in range(len(params), 0, -1):
-            text = text.replace(f"${i}", "%s")
-        try:
-            with conn.cursor() as cur:
-                cur.execute(text, params or None)
-                rows = cur.fetchall() if cur.description else []
-                cols = [d.name for d in (cur.description or [])]
-            results[name] = (rows, cols)
-            print(f"  OK    {name:<26} {len(rows):>5} row(s), {len(cols)} col(s)")
-        except Exception as exc:
-            failures += 1
-            print(f"  FAIL  {name:<26} {type(exc).__name__}: {exc}")
-            conn.rollback()
 
+async def main():
+    global failures
+    conn = await asyncpg.connect(DSN)
+    try:
+        for name, sql, params in CASES:
+            try:
+                stmt = await conn.prepare(sql)
+                rows = await stmt.fetch(*params)
+                cols = [d.name for d in stmt.get_attributes()]
+                results[name] = (rows, cols)
+                print(f"  OK    {name:<26} {len(rows):>5} row(s), {len(cols)} col(s)")
+            except Exception as exc:
+                failures += 1
+                print(f"  FAIL  {name:<26} {type(exc).__name__}: {exc}")
+    finally:
+        await conn.close()
+
+
+asyncio.run(main())
 print()
 print("=" * 72)
 

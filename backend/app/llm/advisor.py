@@ -97,7 +97,9 @@ def build_column_map(tables: list[dict[str, Any]]) -> IndexCatalog:
         for ddl in row.get("indexes") or []:
             stmt = parse_sql(ddl)[0].stmt
             catalog.names.add((schema, stmt.idxname))
-            if stmt.whereClause or any(k.expr or k.opclass or k.collation for k in stmt.indexParams):
+            if stmt.whereClause or any(
+                k.expr or k.opclass or k.collation for k in stmt.indexParams
+            ):
                 continue
             keys = tuple(k.name for k in stmt.indexParams)
             included = {k.name for k in stmt.indexIncludingParams or ()}
@@ -118,7 +120,7 @@ def _invalid_reason(proposal: IndexProposal, catalog: IndexCatalog, reserved: se
         if method not in catalog.methods.get((key, col), [method]):
             return f"no supported default {method} operator class for {col}"
     for keys, extras in catalog.existing.get((key, method), []):
-        prefix = keys[:len(columns)] if method == "btree" else keys
+        prefix = keys[: len(columns)] if method == "btree" else keys
         if prefix == tuple(columns) and include <= (set(keys) | extras):
             return "already covered by an existing index"
     name = safe_index_name(f"idx_{proposal.table}_{'_'.join(columns)}")

@@ -25,8 +25,8 @@ from app.agent.tools import ToolContext, call_tool, tool_catalog_text
 from app.llm.base import LLMError, Message
 from app.llm.prompts import CHAT_AGENT
 from app.llm.registry import get_provider, provider_is_remote
-from app.safety.redact import redact_chat
 from app.llm.schemas import ChatTurn
+from app.safety.redact import redact_chat
 
 log = logging.getLogger(__name__)
 

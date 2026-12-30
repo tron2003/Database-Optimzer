@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, select, update
@@ -144,7 +144,7 @@ class ConnectionCollector:
             await session.execute(
                 update(Connection)
                 .where(Connection.id == self.connection_id)
-                .values(last_polled_at=datetime.now(timezone.utc), last_error=None)
+                .values(last_polled_at=datetime.now(UTC), last_error=None)
             )
 
         await broadcaster.publish(
@@ -342,7 +342,7 @@ class CollectorManager:
         while True:
             try:
                 await asyncio.sleep(3600)
-                cutoff = datetime.now(timezone.utc) - timedelta(
+                cutoff = datetime.now(UTC) - timedelta(
                     hours=settings.snapshot_retention_hours
                 )
                 async with session_scope() as session:

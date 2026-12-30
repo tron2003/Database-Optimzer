@@ -19,7 +19,7 @@ Four checks, in descending order of confidence:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from pglast import ast, parse_sql
@@ -87,9 +87,7 @@ def _missing_fk_indexes(rows: list[dict[str, Any]]) -> list[SuggestionDraft]:
             continue
 
         index_name = statement.split('"')[1] if '"' in statement else None
-        revert = (
-            render_drop_index(schema=schema, index_name=index_name) if index_name else None
-        )
+        revert = render_drop_index(schema=schema, index_name=index_name) if index_name else None
 
         drafts.append(
             SuggestionDraft(
@@ -133,9 +131,16 @@ def _missing_fk_indexes(rows: list[dict[str, Any]]) -> list[SuggestionDraft]:
 
 
 def _protected(row: dict[str, Any]) -> bool:
-    return any(row.get(k) for k in (
-        "indisunique", "indisprimary", "indisexclusion", "indisreplident", "indisclustered",
-    ))
+    return any(
+        row.get(k)
+        for k in (
+            "indisunique",
+            "indisprimary",
+            "indisexclusion",
+            "indisreplident",
+            "indisclustered",
+        )
+    )
 
 
 def _definition(row: dict[str, Any]) -> tuple[str, bool] | None:
@@ -149,10 +154,15 @@ def _definition(row: dict[str, Any]) -> tuple[str, bool] | None:
         stmt.unique = False
         # Prefix claims require plain keys with default comparison semantics.
         simple = (
-            stmt.accessMethod == "btree" and not stmt.whereClause
-            and not stmt.indexIncludingParams and not stmt.options
-            and all(k.name and not (k.expr or k.collation or k.opclass or k.ordering
-                                    or k.nulls_ordering) for k in stmt.indexParams)
+            stmt.accessMethod == "btree"
+            and not stmt.whereClause
+            and not stmt.indexIncludingParams
+            and not stmt.options
+            and all(
+                k.name
+                and not (k.expr or k.collation or k.opclass or k.ordering or k.nulls_ordering)
+                for k in stmt.indexParams
+            )
         )
         return RawStream()(stmt), simple
     except Exception:
@@ -188,21 +198,26 @@ def _duplicate_indexes(index_stats: list[dict[str, Any]]) -> list[SuggestionDraf
             for row in redundant:
                 if _protected(row):
                     continue
-                drafts.append(_drop_draft(
-                    schema=schema, table=table, row=row, severity=Severity.medium,
-                    title=f"Drop duplicate index {row['index_name']}",
-                    rationale=(
-                        f"{keeper['index_name']} provides the same index access on "
-                        f"{schema}.{table}. Keep it and review the extra "
-                        f"{human_bytes(row.get('index_bytes'))} of storage and write overhead."
-                    ),
-                    evidence={
-                        "duplicate_of": keeper["index_name"],
-                        "columns": list(row.get("key_columns") or []),
-                        "method": row.get("method"),
-                        "check": "catalog:exact",
-                    },
-                ))
+                drafts.append(
+                    _drop_draft(
+                        schema=schema,
+                        table=table,
+                        row=row,
+                        severity=Severity.medium,
+                        title=f"Drop duplicate index {row['index_name']}",
+                        rationale=(
+                            f"{keeper['index_name']} provides the same index access on "
+                            f"{schema}.{table}. Keep it and review the extra "
+                            f"{human_bytes(row.get('index_bytes'))} of storage and write overhead."
+                        ),
+                        evidence={
+                            "duplicate_of": keeper["index_name"],
+                            "columns": list(row.get("key_columns") or []),
+                            "method": row.get("method"),
+                            "check": "catalog:exact",
+                        },
+                    )
+                )
 
         for short in btrees:
             short_cols = tuple(short["key_columns"])
@@ -262,9 +277,7 @@ def _unused_indexes(
     index_stats: list[dict[str, Any]], stats_age_hours: float | None
 ) -> list[SuggestionDraft]:
     drafts: list[SuggestionDraft] = []
-    window = (
-        f"{stats_age_hours:.0f} hours" if stats_age_hours else "an unknown period"
-    )
+    window = f"{stats_age_hours:.0f} hours" if stats_age_hours else "an unknown period"
     # With a short observation window this check is close to worthless, so say
     # so in the severity rather than pretending otherwise.
     confident = bool(stats_age_hours and stats_age_hours >= 24 * 7)
@@ -440,6 +453,6 @@ def stats_age_hours(stats_reset: Any) -> float | None:
     if not isinstance(stats_reset, datetime):
         return None
     if stats_reset.tzinfo is None:
-        stats_reset = stats_reset.replace(tzinfo=timezone.utc)
-    delta = datetime.now(timezone.utc) - stats_reset
+        stats_reset = stats_reset.replace(tzinfo=UTC)
+    delta = datetime.now(UTC) - stats_reset
     return max(delta.total_seconds() / 3600.0, 0.0)

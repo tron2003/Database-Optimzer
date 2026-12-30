@@ -129,7 +129,11 @@ class AnthropicProvider(LLMProvider):
             raise LLMError(f"Could not reach the Anthropic API: {exc}") from exc
 
         data = response.json()
-        parts = [block.get("text", "") for block in data.get("content", []) if block.get("type") == "text"]
+        parts = [
+            block.get("text", "")
+            for block in data.get("content", [])
+            if block.get("type") == "text"
+        ]
         text = "".join(parts)
         if not text:
             raise LLMError("Anthropic API returned no text content")

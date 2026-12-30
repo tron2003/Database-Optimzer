@@ -192,9 +192,7 @@ class TargetRegistry:
         self._pools: dict[uuid.UUID, TargetPool] = {}
         self._lock = asyncio.Lock()
 
-    async def get(
-        self, connection_id: uuid.UUID, dsn: str, apply_dsn: str | None
-    ) -> TargetPool:
+    async def get(self, connection_id: uuid.UUID, dsn: str, apply_dsn: str | None) -> TargetPool:
         async with self._lock:
             pool = self._pools.get(connection_id)
             if pool is None:
@@ -235,7 +233,9 @@ async def probe(dsn: str) -> dict[str, Any]:
     try:
         conn = await asyncpg.connect(dsn=_normalise(dsn), timeout=10.0)
         version = await conn.fetchval("SHOW server_version")
-        is_superuser = await conn.fetchval("SELECT usesuper FROM pg_user WHERE usename = current_user")
+        is_superuser = await conn.fetchval(
+            "SELECT usesuper FROM pg_user WHERE usename = current_user"
+        )
         has_monitor = await conn.fetchval(
             "SELECT pg_has_role(current_user, 'pg_monitor', 'member')"
         )

@@ -15,7 +15,7 @@ overreact to. Two things keep this honest:
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.analysis.types import SuggestionDraft, human_bytes
@@ -32,7 +32,7 @@ MIN_MODS_FOR_STALE_ANALYZE = 10_000
 
 def analyze_maintenance(table_stats: list[dict[str, Any]]) -> list[SuggestionDraft]:
     drafts: list[SuggestionDraft] = []
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     for row in table_stats:
         drafts.extend(_bloat_check(row, now))
@@ -190,13 +190,13 @@ def _as_datetime(value: Any) -> datetime | None:
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
     if isinstance(value, str):
         try:
             parsed = datetime.fromisoformat(value)
         except ValueError:
             return None
-        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
     return None
 
 

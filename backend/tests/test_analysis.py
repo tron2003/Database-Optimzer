@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from app.analysis.indexes import analyze_indexes
 from app.analysis.plans import analyze_plan
-from app.analysis.types import SuggestionDraft, merge_drafts
-from app.db.models import Severity, SuggestionKind
 from app.llm.advisor import build_column_map, proposals_to_drafts
 from app.llm.schemas import IndexProposal
 from app.safety.redact import redact_plan, redact_sql

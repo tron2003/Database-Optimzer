@@ -50,7 +50,9 @@ WHERE datname = current_database()
   AND pid <> pg_backend_pid()
 """
 
-MAX_CONNECTIONS = "SELECT setting::int AS max_connections FROM pg_settings WHERE name = 'max_connections'"
+MAX_CONNECTIONS = """
+SELECT setting::int AS max_connections FROM pg_settings WHERE name = 'max_connections'
+"""
 
 SERVER_VERSION = "SELECT current_setting('server_version') AS version"
 
