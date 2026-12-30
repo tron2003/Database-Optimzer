@@ -57,7 +57,7 @@ async def approve_and_execute(
 ) -> dict:
     async with session_scope() as session:
         suggestion = await session.get(Suggestion, suggestion_id)
-        if suggestion is None:
+        if suggestion is None or suggestion.connection_id != pool.connection_id:
             raise ExecutionRefused("suggestion not found")
         if suggestion.status == SuggestionStatus.applied:
             raise ExecutionRefused("this suggestion has already been applied")
@@ -205,20 +205,20 @@ async def _mark_failed(suggestion_id: uuid.UUID, error: str) -> None:
             row.evidence = {**(row.evidence or {}), "last_error": error}
 
 
-async def reject(suggestion_id: uuid.UUID, *, note: str | None = None) -> None:
+async def reject(connection_id: uuid.UUID, suggestion_id: uuid.UUID, *, note: str | None = None) -> None:
     async with session_scope() as session:
         row = await session.get(Suggestion, suggestion_id)
-        if row is None:
+        if row is None or row.connection_id != connection_id:
             raise ExecutionRefused("suggestion not found")
         row.status = SuggestionStatus.rejected
         if note:
             row.evidence = {**(row.evidence or {}), "rejection_note": note}
 
 
-async def reopen(suggestion_id: uuid.UUID) -> None:
+async def reopen(connection_id: uuid.UUID, suggestion_id: uuid.UUID) -> None:
     async with session_scope() as session:
         row = await session.get(Suggestion, suggestion_id)
-        if row is None:
+        if row is None or row.connection_id != connection_id:
             raise ExecutionRefused("suggestion not found")
         if row.status == SuggestionStatus.applied:
             raise ExecutionRefused("an applied suggestion cannot be reopened")

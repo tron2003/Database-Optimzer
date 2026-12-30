@@ -119,18 +119,18 @@ async def approve(
 
 
 @router.post("/suggestions/{suggestion_id}/reject", status_code=204)
-async def reject(suggestion_id: uuid.UUID, payload: RejectRequest):
+async def reject(connection_id: uuid.UUID, suggestion_id: uuid.UUID, payload: RejectRequest):
     try:
-        await execution_service.reject(suggestion_id, note=payload.note)
+        await execution_service.reject(connection_id, suggestion_id, note=payload.note)
     except ExecutionRefused as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return None
 
 
 @router.post("/suggestions/{suggestion_id}/reopen", status_code=204)
-async def reopen(suggestion_id: uuid.UUID):
+async def reopen(connection_id: uuid.UUID, suggestion_id: uuid.UUID):
     try:
-        await execution_service.reopen(suggestion_id)
+        await execution_service.reopen(connection_id, suggestion_id)
     except ExecutionRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return None
