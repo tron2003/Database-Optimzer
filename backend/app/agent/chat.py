@@ -19,6 +19,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from fastapi.encoders import jsonable_encoder
+
 from app.agent.tools import ToolContext, call_tool, tool_catalog_text
 from app.llm.base import LLMError, Message
 from app.llm.prompts import CHAT_AGENT
@@ -113,7 +115,8 @@ async def run_chat(
         if turn.tool_call and not turn.done:
             name = turn.tool_call.name
             args = turn.tool_call.arguments or {}
-            result = await call_tool(ctx, name, args)
+            # Normalize once for both the model and the JSONB audit trail.
+            result = jsonable_encoder(await call_tool(ctx, name, args))
             if remote:
                 args = redact_chat(args)
                 result = redact_chat(result)
