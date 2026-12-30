@@ -71,7 +71,10 @@ async def persist_suggestions(
     async with session_scope() as session:
         existing_rows = (
             await session.execute(
-                select(Suggestion).where(Suggestion.connection_id == connection_id)
+                select(Suggestion)
+                .where(Suggestion.connection_id == connection_id)
+                .order_by(Suggestion.id)
+                .with_for_update()
             )
         ).scalars().all()
         existing = {row.fingerprint: row for row in existing_rows}

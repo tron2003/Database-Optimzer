@@ -35,3 +35,17 @@ async def test_cannot_mutate_another_connections_suggestion(suggestion):
         with pytest.raises(execution.ExecutionRefused, match="not found"):
             await action(other, suggestion.id)
     assert suggestion.status == SuggestionStatus.proposed
+
+
+@pytest.mark.parametrize("status", [SuggestionStatus.approved, SuggestionStatus.applied])
+async def test_claimed_suggestion_is_immutable(suggestion, status):
+    suggestion.status = status
+    pool = SimpleNamespace(connection_id=suggestion.connection_id)
+    with pytest.raises(execution.ExecutionRefused):
+        await execution.approve_and_execute(
+            suggestion_id=suggestion.id, pool=pool, approved_by="tester"
+        )
+    for action in (execution.reject, execution.reopen):
+        with pytest.raises(execution.ExecutionRefused):
+            await action(suggestion.connection_id, suggestion.id)
+    assert suggestion.status == status

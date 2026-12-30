@@ -56,9 +56,11 @@ async def approve_and_execute(
     dry_run: bool = False,
 ) -> dict:
     async with session_scope() as session:
-        suggestion = await session.get(Suggestion, suggestion_id)
+        suggestion = await session.get(Suggestion, suggestion_id, with_for_update=True)
         if suggestion is None or suggestion.connection_id != pool.connection_id:
             raise ExecutionRefused("suggestion not found")
+        if suggestion.status == SuggestionStatus.approved:
+            raise ExecutionRefused("this suggestion is already being applied")
         if suggestion.status == SuggestionStatus.applied:
             raise ExecutionRefused("this suggestion has already been applied")
         if suggestion.status == SuggestionStatus.rejected:
@@ -70,30 +72,28 @@ async def approve_and_execute(
         statement = suggestion.statement
         connection_id = suggestion.connection_id
 
-    # Gate 2 — revalidate now, not when it was proposed.
-    check = validate(statement)
-    if not check.allowed:
-        await _mark_failed(suggestion_id, f"blocked by allowlist: {check.reason}")
-        raise ExecutionRefused(f"statement is not permitted: {check.reason}")
+        # Gate 2 — revalidate now, not when it was proposed.
+        check = validate(statement)
+        if not check.allowed:
+            raise ExecutionRefused(f"statement is not permitted: {check.reason}")
 
-    if dry_run:
-        return {
-            "dry_run": True,
-            "statement": statement,
-            "allowed": True,
-            "kind": check.kind,
-            "target": check.target,
-            "notes": check.notes,
-        }
+        if dry_run:
+            return {
+                "dry_run": True,
+                "statement": statement,
+                "allowed": True,
+                "kind": check.kind,
+                "target": check.target,
+                "notes": check.notes,
+            }
 
-    if not pool.can_apply:
-        raise ApplyNotConfigured(
-            "no apply credential is registered for this connection, so nothing can be "
-            "executed against it. Register one in the connection settings."
-        )
+        if not pool.can_apply:
+            raise ApplyNotConfigured(
+                "no apply credential is registered for this connection, so nothing can be "
+                "executed against it. Register one in the connection settings."
+            )
 
-    # Gate 4 — audit first.
-    async with session_scope() as session:
+        # Gate 4 — audit first.
         execution = Execution(
             suggestion_id=suggestion_id,
             connection_id=connection_id,
@@ -106,9 +106,8 @@ async def approve_and_execute(
         await session.flush()
         execution_id = execution.id
 
-        row = await session.get(Suggestion, suggestion_id)
-        if row is not None:
-            row.status = SuggestionStatus.approved
+        # Commit the claim with the audit row before opening the target connection.
+        suggestion.status = SuggestionStatus.approved
 
     started = datetime.now(timezone.utc)
     error: str | None = None
@@ -139,7 +138,7 @@ async def approve_and_execute(
             execution_row.succeeded = succeeded
             execution_row.error = error
 
-        suggestion_row = await session.get(Suggestion, suggestion_id)
+        suggestion_row = await session.get(Suggestion, suggestion_id, with_for_update=True)
         if suggestion_row is not None:
             suggestion_row.status = (
                 SuggestionStatus.applied if succeeded else SuggestionStatus.failed
@@ -193,23 +192,17 @@ def _explain_failure(exc: asyncpg.PostgresError, kind: str) -> str:
 
 async def _revert_for(suggestion_id: uuid.UUID) -> str | None:
     async with session_scope() as session:
-        row = await session.get(Suggestion, suggestion_id)
+        row = await session.get(Suggestion, suggestion_id, with_for_update=True)
         return row.revert_statement if row else None
-
-
-async def _mark_failed(suggestion_id: uuid.UUID, error: str) -> None:
-    async with session_scope() as session:
-        row = await session.get(Suggestion, suggestion_id)
-        if row is not None:
-            row.status = SuggestionStatus.failed
-            row.evidence = {**(row.evidence or {}), "last_error": error}
 
 
 async def reject(connection_id: uuid.UUID, suggestion_id: uuid.UUID, *, note: str | None = None) -> None:
     async with session_scope() as session:
-        row = await session.get(Suggestion, suggestion_id)
+        row = await session.get(Suggestion, suggestion_id, with_for_update=True)
         if row is None or row.connection_id != connection_id:
             raise ExecutionRefused("suggestion not found")
+        if row.status in (SuggestionStatus.approved, SuggestionStatus.applied):
+            raise ExecutionRefused("cannot reject an in-progress or applied suggestion")
         row.status = SuggestionStatus.rejected
         if note:
             row.evidence = {**(row.evidence or {}), "rejection_note": note}
@@ -217,11 +210,11 @@ async def reject(connection_id: uuid.UUID, suggestion_id: uuid.UUID, *, note: st
 
 async def reopen(connection_id: uuid.UUID, suggestion_id: uuid.UUID) -> None:
     async with session_scope() as session:
-        row = await session.get(Suggestion, suggestion_id)
+        row = await session.get(Suggestion, suggestion_id, with_for_update=True)
         if row is None or row.connection_id != connection_id:
             raise ExecutionRefused("suggestion not found")
-        if row.status == SuggestionStatus.applied:
-            raise ExecutionRefused("an applied suggestion cannot be reopened")
+        if row.status in (SuggestionStatus.approved, SuggestionStatus.applied):
+            raise ExecutionRefused("cannot reopen an in-progress or applied suggestion")
         row.status = SuggestionStatus.proposed
 
 
