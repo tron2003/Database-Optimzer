@@ -17,6 +17,7 @@ Design notes, because this is where the safety story lives:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import uuid
 from collections.abc import Sequence
@@ -58,6 +59,14 @@ def _normalise(dsn: str) -> str:
     )
 
 
+async def _init_monitor_connection(conn: asyncpg.Connection) -> None:
+    """asyncpg defaults to text for JSON. Register once per physical connection."""
+    for typ in ("json", "jsonb"):
+        await conn.set_type_codec(
+            typ, schema="pg_catalog", encoder=json.dumps, decoder=json.loads, format="text"
+        )
+
+
 async def _configure_monitor_session(conn: asyncpg.Connection) -> None:
     settings = get_settings()
     for stmt in settings.session_setup_sql():
@@ -96,6 +105,7 @@ class TargetPool:
                     max_size=settings.target_pool_max,
                     timeout=10.0,
                     command_timeout=settings.statement_timeout_ms / 1000.0,
+                    init=_init_monitor_connection,
                     setup=_configure_monitor_session,
                     server_settings={"application_name": "dbopt-monitor"},
                 )
