@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import re
 
+from pglast import scan
+
 try:  # pglast exposes libpg_query's normaliser, the same one pg_stat_statements uses
     from pglast import normalize as _pg_normalize  # type: ignore[attr-defined]
 except Exception:  # pragma: no cover - depends on pglast build
@@ -121,3 +123,35 @@ def redact_plan(plan: object) -> object:
     if isinstance(plan, list):
         return [redact_plan(item) for item in plan]
     return plan
+
+
+_PRIVATE_FIELDS = {"usename", "blocked_user", "blocking_user", "client_addr", "error"}
+_SQL_FIELDS = {"sql", "query", "blocked_query", "blocking_query", "definition", "indexes",
+               "indexdef", "query_text", "statement", "plan"}
+_SECRET_RE = re.compile(r"(?i)\b(password|token|api[_-]?key|secret)\s*[:=]\s*\S+")
+
+
+def redact_chat(value: object, field: str = "", *, sql: bool = False) -> object:
+    """Build a separate hosted prompt, before truncation or JSON serialization."""
+    if field in _PRIVATE_FIELDS:
+        return "[redacted]"
+    sql = sql or field in _SQL_FIELDS
+    if isinstance(value, dict):
+        return {k: redact_chat(v, k, sql=sql) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact_chat(v, field, sql=sql) for v in value]
+    if not isinstance(value, str):
+        return value
+    if sql:
+        # Activity views can end mid-literal. Never send unlexable fragments.
+        try:
+            tokens = scan(value)
+        except Exception:
+            return "[redacted SQL]"
+        for token in reversed(tokens):
+            if token.name in {"SCONST", "USCONST", "BCONST", "XCONST", "ICONST", "FCONST",
+                              "SQL_COMMENT", "C_COMMENT"}:
+                value = value[:token.start] + "?" + value[token.end + 1:]
+    else:
+        value = _lexical_redact(value)
+    return _SECRET_RE.sub(r"\1=[redacted]", redact_text(value))

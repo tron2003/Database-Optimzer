@@ -22,7 +22,8 @@ from typing import Any
 from app.agent.tools import ToolContext, call_tool, tool_catalog_text
 from app.llm.base import LLMError, Message
 from app.llm.prompts import CHAT_AGENT
-from app.llm.registry import get_provider
+from app.llm.registry import get_provider, provider_is_remote
+from app.safety.redact import redact_chat
 from app.llm.schemas import ChatTurn
 
 log = logging.getLogger(__name__)
@@ -75,6 +76,10 @@ async def run_chat(
     messages: list[Message] = list(history or [])
     messages.append(Message(role="user", content=question))
 
+    remote = provider_is_remote()
+    if remote:
+        messages = [Message(role=m.role, content=str(redact_chat(m.content))) for m in messages]
+
     steps: list[ChatStep] = []
     answer = ""
 
@@ -109,6 +114,9 @@ async def run_chat(
             name = turn.tool_call.name
             args = turn.tool_call.arguments or {}
             result = await call_tool(ctx, name, args)
+            if remote:
+                args = redact_chat(args)
+                result = redact_chat(result)
             steps.append(ChatStep(kind="tool_call", name=name, arguments=args, result=result))
 
             messages.append(
