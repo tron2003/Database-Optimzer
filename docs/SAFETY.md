@@ -189,6 +189,13 @@ process killed during a 40-minute index build still leaves evidence of what was
 attempted, by whom, and when. The row is then updated with duration, outcome and
 error.
 
+The approval service locks the suggestion row and checks its connection against
+the target pool before validating it. The audit record and the in-progress
+`approved` state commit together. Competing approvals, rejections and reopen
+requests cannot change a claimed or applied suggestion. If the worker crashes
+after claiming a change, verify the actual target state and audit log before
+manual recovery. There is no automatic retry of an uncertain result.
+
 Re-validation happens at execution time, not only at proposal time. The gap
 between proposing and approving may be days, during which the row could have
 been modified. Validation is microseconds; skipping it buys nothing.
@@ -221,6 +228,12 @@ Comments are stripped first; they routinely carry ticket numbers and names.
 `Filter`, `Index Cond`, `Hash Cond`, `Output` and friends — while keeping the
 predicate *shape*. `email = '?'` is interpretable and carries nothing;
 dropping the field entirely would make the plan unreadable.
+
+Hosted chat sanitizes questions, history, tool arguments and nested results
+before serializing them for the model. SQL strings are tokenized, including
+activity text, plan expressions and index definitions. Truncated SQL that
+cannot be tokenized is withheld. Usernames and raw tool errors are withheld.
+Free-text redaction is heuristic. Original questions remain in local chat history.
 
 **This is a mitigation, not a guarantee.** Table and column names still leave
 the machine, and they are frequently sensitive on their own. For data that must

@@ -19,6 +19,8 @@ async def test_hosted_prompt_boundary(monkeypatch, remote):
         "plan": [{"Filter": "x = 'private'", "Output": ["'private'::text"]}],
         "error": "private",
         "count": 22,
+        "setting": "65536",
+        "findings": [{"detail": {"filter": "token = 'private'"}}],
     }
     provider = SimpleNamespace(
         complete_structured=AsyncMock(
@@ -43,7 +45,7 @@ async def test_hosted_prompt_boundary(monkeypatch, remote):
     messages = provider.complete_structured.call_args.kwargs["messages"]
     prompt = " ".join(m.content for m in messages)
     assert ("private" in prompt) is not remote
-    assert "22" in prompt
+    assert "22" in prompt and "65536" in prompt
     assert (
         json.loads(json.dumps(response))["steps"][0]["result"]["sessions"][0]["query_seconds"]
         == 3.125

@@ -136,12 +136,15 @@ _SQL_FIELDS = {
     "query_text",
     "statement",
     "plan",
+    "filter",
+    "predicate",
 }
 _SECRET_RE = re.compile(r"(?i)\b(password|token|api[_-]?key|secret)\s*[:=]\s*\S+")
 
 
 def redact_chat(value: object, field: str = "", *, sql: bool = False) -> object:
     """Build a separate hosted prompt, before truncation or JSON serialization."""
+    field = field.lower()
     if field in _PRIVATE_FIELDS:
         return "[redacted]"
     sql = sql or field in _SQL_FIELDS
@@ -169,6 +172,6 @@ def redact_chat(value: object, field: str = "", *, sql: bool = False) -> object:
                 "C_COMMENT",
             }:
                 value = value[: token.start] + "?" + value[token.end + 1 :]
-    else:
+    elif field not in {"queryid", "setting", "boot_val", "last_autovacuum", "last_autoanalyze"}:
         value = _lexical_redact(value)
     return _SECRET_RE.sub(r"\1=[redacted]", redact_text(value))
