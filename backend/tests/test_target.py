@@ -16,4 +16,4 @@ async def test_catalog_json_codecs():
         "indexes": codecs["jsonb"]('["CREATE INDEX i ON orders(id)"]'),
     }]
     assert "id bigint" in build_schema_context(tables)
-    assert build_column_map(tables)["public.orders"] == {"id"}
+    assert build_column_map(tables).columns["public", "orders"] == {"id"}

@@ -24,6 +24,8 @@ import json
 import logging
 from typing import Any
 
+from pglast import parse_sql
+
 from app.analysis.types import PlanFinding, SuggestionDraft
 from app.db.models import Severity, SuggestionKind, SuggestionSource
 from app.llm.base import LLMError, Message
@@ -39,9 +41,10 @@ from app.safety.allowlist import (
     UnsafeIdentifier,
     render_create_index,
     render_drop_index,
+    safe_index_name,
     validate,
 )
-from app.safety.redact import redact_plan, redact_sql
+from app.safety.redact import redact_chat, redact_plan, redact_sql
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +60,7 @@ _CONFIDENCE_SEVERITY = {
 # ---------------------------------------------------------------------------
 
 
-def build_schema_context(tables: list[dict[str, Any]], limit: int = 25) -> str:
+def build_schema_context(tables: list[dict[str, Any]], limit: int = 25, *, remote=False) -> str:
     """Render catalog rows as compact DDL-ish text for the prompt."""
     lines: list[str] = []
     for row in tables[:limit]:
@@ -68,25 +71,63 @@ def build_schema_context(tables: list[dict[str, Any]], limit: int = 25) -> str:
             null = "" if col.get("not_null") else " NULL"
             lines.append(f"    {col.get('name')} {col.get('type')}{null}")
         for idx in row.get("indexes") or []:
-            lines.append(f"    INDEX {idx}")
+            lines.append(f"    INDEX {redact_chat(idx, 'indexdef') if remote else idx}")
         lines.append("")
     return "\n".join(lines)
 
 
-def build_column_map(tables: list[dict[str, Any]]) -> dict[str, set[str]]:
-    """``{"public.orders": {"id", "customer_id", ...}}`` for validation."""
-    out: dict[str, set[str]] = {}
+class IndexCatalog:
+    def __init__(self):
+        self.columns = {}
+        self.methods = {}
+        self.existing = {}
+        self.names = set()
+
+
+def build_column_map(tables: list[dict[str, Any]]) -> IndexCatalog:
+    catalog = IndexCatalog()
     for row in tables:
-        key = f"{row.get('schemaname', 'public')}.{row.get('table_name')}"
-        cols = {c.get("name") for c in (row.get("columns") or []) if c.get("name")}
-        out[key] = cols
-        # Also key on the bare name so a model that omitted the schema still
-        # resolves against the common case.
-        out.setdefault(str(row.get("table_name")), cols)
-    return out
+        schema, table = row.get("schemaname", "public"), row["table_name"]
+        key = (schema, table)
+        catalog.names.add(key)
+        catalog.columns[key] = {c["name"] for c in row.get("columns") or []}
+        for col in row.get("columns") or []:
+            if "methods" in col:
+                catalog.methods[key, col["name"]] = col["methods"]
+        for ddl in row.get("indexes") or []:
+            stmt = parse_sql(ddl)[0].stmt
+            catalog.names.add((schema, stmt.idxname))
+            if stmt.whereClause or any(k.expr or k.opclass or k.collation for k in stmt.indexParams):
+                continue
+            keys = tuple(k.name for k in stmt.indexParams)
+            included = {k.name for k in stmt.indexIncludingParams or ()}
+            catalog.existing.setdefault((key, stmt.accessMethod), []).append((keys, included))
+    return catalog
 
 
-# ---------------------------------------------------------------------------
+def _invalid_reason(proposal: IndexProposal, catalog: IndexCatalog, reserved: set) -> str:
+    key = (proposal.schema_name, proposal.table)
+    method, columns, include = proposal.method, proposal.columns, set(proposal.include)
+    if not columns or set(columns) & include:
+        return "empty keys or overlapping key and INCLUDE columns"
+    if method in ("hash", "spgist") and len(columns) != 1:
+        return f"{method} requires exactly one key"
+    if include and method not in ("btree", "gist", "spgist"):
+        return f"{method} does not support INCLUDE"
+    for col in columns:
+        if method not in catalog.methods.get((key, col), [method]):
+            return f"no supported default {method} operator class for {col}"
+    for keys, extras in catalog.existing.get((key, method), []):
+        prefix = keys[:len(columns)] if method == "btree" else keys
+        if prefix == tuple(columns) and include <= (set(keys) | extras):
+            return "already covered by an existing index"
+    name = safe_index_name(f"idx_{proposal.table}_{'_'.join(columns)}")
+    identifier = (proposal.schema_name, name)
+    if identifier in catalog.names or identifier in reserved:
+        return f"relation name {name} already in use"
+    return ""
+
+
 # Gate: proposal -> draft
 # ---------------------------------------------------------------------------
 
@@ -94,16 +135,18 @@ def build_column_map(tables: list[dict[str, Any]]) -> dict[str, set[str]]:
 def proposals_to_drafts(
     proposals: list[IndexProposal],
     *,
-    column_map: dict[str, set[str]],
+    column_map: IndexCatalog,
+    relation_names: set[tuple[str, str]] | None = None,
     context_note: str = "",
 ) -> tuple[list[SuggestionDraft], list[str]]:
     """Validate, render and re-parse. Returns (accepted drafts, rejections)."""
     drafts: list[SuggestionDraft] = []
     rejected: list[str] = []
 
+    reserved = set(relation_names or ())
     for proposal in proposals:
         qualified = f"{proposal.schema_name}.{proposal.table}"
-        known = column_map.get(qualified) or column_map.get(proposal.table)
+        known = column_map.columns.get((proposal.schema_name, proposal.table))
 
         # Gate 1 — the relation and its columns must exist.
         if known is None:
@@ -116,6 +159,11 @@ def proposals_to_drafts(
             rejected.append(
                 f"{qualified}: column(s) {', '.join(unknown)} do not exist on this table"
             )
+            continue
+
+        problem = _invalid_reason(proposal, column_map, reserved)
+        if problem:
+            rejected.append(f"{qualified}: {problem}")
             continue
 
         # Gate 2 — render from a fixed template.
@@ -138,6 +186,7 @@ def proposals_to_drafts(
             continue
 
         index_name = statement.split('"')[1] if '"' in statement else None
+        reserved.add((proposal.schema_name, index_name))
         revert = (
             render_drop_index(schema=proposal.schema_name, index_name=index_name)
             if index_name
@@ -233,6 +282,7 @@ async def interpret_plan(
     plan_json: Any,
     findings: list[PlanFinding],
     tables: list[dict[str, Any]],
+    relation_names: set[tuple[str, str]] | None = None,
 ) -> tuple[PlanInterpretation, list[SuggestionDraft], list[str]]:
     """Ask the model to explain a plan, then harden whatever it proposes."""
     remote = provider_is_remote()
@@ -243,7 +293,7 @@ async def interpret_plan(
         statement=safe_statement,
         plan_json=json.dumps(safe_plan, indent=2, default=str)[:60_000],
         findings=_findings_text(findings),
-        schema_context=build_schema_context(tables),
+        schema_context=build_schema_context(tables, remote=remote),
     )
 
     interpretation = await get_provider().complete_structured(
@@ -255,6 +305,7 @@ async def interpret_plan(
     drafts, rejected = proposals_to_drafts(
         interpretation.index_proposals,
         column_map=build_column_map(tables),
+        relation_names=relation_names,
         context_note="Proposed while interpreting an execution plan for this statement.",
     )
     drafts += advice_to_drafts(interpretation.advice)
@@ -266,6 +317,7 @@ async def review_query(
     statement: str,
     stats: dict[str, Any],
     tables: list[dict[str, Any]],
+    relation_names: set[tuple[str, str]] | None = None,
     plan_json: Any | None = None,
 ) -> tuple[QueryReview, list[SuggestionDraft], list[str]]:
     remote = provider_is_remote()
@@ -276,7 +328,7 @@ async def review_query(
     message = query_user_message(
         statement=safe_statement,
         stats=stats_text,
-        schema_context=build_schema_context(tables),
+        schema_context=build_schema_context(tables, remote=remote),
         plan_json=json.dumps(safe_plan, indent=2, default=str)[:60_000] if safe_plan else None,
     )
 
@@ -289,6 +341,7 @@ async def review_query(
     drafts, rejected = proposals_to_drafts(
         review.index_proposals,
         column_map=build_column_map(tables),
+        relation_names=relation_names,
         context_note="Proposed while reviewing this statement's execution statistics.",
     )
     drafts += advice_to_drafts(review.advice)

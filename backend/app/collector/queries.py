@@ -286,13 +286,30 @@ SELECT
         SELECT jsonb_agg(jsonb_build_object(
                    'name', a.attname,
                    'type', format_type(a.atttypid, a.atttypmod),
-                   'not_null', a.attnotnull
+                   'not_null', a.attnotnull,
+                   'methods', ARRAY(
+                       SELECT DISTINCT am.amname
+                       FROM pg_opclass op
+                       JOIN pg_am am ON am.oid = op.opcmethod
+                       JOIN pg_type t ON t.oid = a.atttypid
+                       WHERE op.opcdefault AND (
+                           op.opcintype = a.atttypid OR
+                           (t.typcategory = 'A' AND op.opcintype = 'anyarray'::regtype) OR
+                           (t.typtype = 'e' AND op.opcintype = 'anyenum'::regtype) OR
+                           EXISTS (
+                               SELECT 1 FROM pg_cast cast_row
+                               WHERE cast_row.castsource = a.atttypid
+                                 AND cast_row.casttarget = op.opcintype
+                                 AND cast_row.castmethod = 'b' AND cast_row.castcontext = 'i'
+                           )
+                       )
+                   )
                ) ORDER BY a.attnum)
         FROM pg_attribute a
         WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
     )                                              AS columns,
     (
-        SELECT jsonb_agg(pg_get_indexdef(i.indexrelid))
+        SELECT jsonb_agg(pg_get_indexdef(i.indexrelid)) FILTER (WHERE i.indisvalid)
         FROM pg_index i WHERE i.indrelid = c.oid
     )                                              AS indexes
 FROM pg_class c
@@ -301,6 +318,12 @@ WHERE c.relkind = 'r'
   AND n.nspname NOT IN ('pg_catalog', 'information_schema')
 ORDER BY pg_total_relation_size(c.oid) DESC
 LIMIT $1
+"""
+
+RELATION_NAMES = """
+SELECT n.nspname AS schema_name, c.relname AS name
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
 """
 
 # Settings worth surfacing next to the metrics they explain.

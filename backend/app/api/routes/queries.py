@@ -168,6 +168,8 @@ async def explain(
             plan_json=result["plan"],
             findings=findings_from_dicts(result["findings"]),
             tables=catalog["schema"],
+            relation_names={(r["schema_name"], r["name"])
+                            for r in await target.pool.fetch(q.RELATION_NAMES)},
         )
         counts = await persist_suggestions(target.row.id, drafts) if drafts else {}
 
@@ -221,6 +223,8 @@ async def review(
                 "rows": row.get("rows"),
             },
             tables=catalog["schema"],
+            relation_names={(r["schema_name"], r["name"])
+                            for r in await target.pool.fetch(q.RELATION_NAMES)},
         )
     except LLMError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

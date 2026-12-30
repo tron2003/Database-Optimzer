@@ -352,3 +352,32 @@ def test_redact_plan_scrubs_filter_values_but_keeps_shape() -> None:
     assert "alice@example.com" not in filt
     assert "email" in filt, "the predicate shape is what makes a plan readable"
     assert out["Plan"]["Relation Name"] == "users"
+
+
+def test_reject_existing_impossible_and_duplicate_proposals():
+    table = {
+        **CATALOG[0],
+        "indexes": ["CREATE UNIQUE INDEX pk ON public.orders (id)",
+                    "CREATE INDEX covering ON orders (customer_id, id) INCLUDE (placed_at)"],
+        "columns": [{**c, "methods": ["btree", "hash"]} for c in CATALOG[0]["columns"]],
+    }
+
+    def proposal(columns, **kwargs):
+        return IndexProposal(table="orders", columns=columns, reason="test", **kwargs)
+
+    valid = proposal(["placed_at"])
+    drafts, rejected = proposals_to_drafts([
+        proposal(["id"]), proposal(["customer_id"], include=["placed_at"]),
+        proposal(["id", "customer_id"], method="hash"),
+        proposal(["placed_at"], include=["placed_at"]),
+        proposal(["placed_at"], method="hash", include=["id"]),
+        proposal(["id"], method="gin"), proposal(["id"], schema_name="wrong"),
+        valid, valid,
+    ], column_map=build_column_map([table]))
+    assert len(drafts) == 1 and len(rejected) == 8
+    assert "placed_at" in drafts[0].statement
+    drafts, rejected = proposals_to_drafts(
+        [valid], column_map=build_column_map([table]),
+        relation_names={("public", "idx_orders_placed_at")},
+    )
+    assert not drafts and rejected
