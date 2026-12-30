@@ -22,6 +22,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from pglast import ast, parse_sql
+from pglast.stream import RawStream
+
 from app.analysis.types import SuggestionDraft, human_bytes
 from app.db.models import Severity, SuggestionKind
 from app.safety.allowlist import (
@@ -129,75 +132,78 @@ def _missing_fk_indexes(rows: list[dict[str, Any]]) -> list[SuggestionDraft]:
 # ---------------------------------------------------------------------------
 
 
-def _index_signature(row: dict[str, Any]) -> tuple[str, str, tuple[str, ...], bool]:
-    cols = tuple(row.get("key_columns") or ())
-    return (row.get("table_name") or "", row.get("method") or "btree", cols, bool(row.get("is_partial")))
+def _protected(row: dict[str, Any]) -> bool:
+    return any(row.get(k) for k in (
+        "indisunique", "indisprimary", "indisexclusion", "indisreplident", "indisclustered",
+    ))
+
+
+def _definition(row: dict[str, Any]) -> tuple[str, bool] | None:
+    """Compare deparsed DDL except the name and uniqueness of a protected keeper."""
+    try:
+        (parsed,) = parse_sql(row["indexdef"])
+        stmt = parsed.stmt
+        if not isinstance(stmt, ast.IndexStmt):
+            return None
+        stmt.idxname = "comparison"
+        stmt.unique = False
+        # Prefix claims require plain keys with default comparison semantics.
+        simple = (
+            stmt.accessMethod == "btree" and not stmt.whereClause
+            and not stmt.indexIncludingParams and not stmt.options
+            and all(k.name and not (k.expr or k.collation or k.opclass or k.ordering
+                                    or k.nulls_ordering) for k in stmt.indexParams)
+        )
+        return RawStream()(stmt), simple
+    except Exception:
+        # Unknown or unsupported DDL cannot establish equivalence.
+        return None
 
 
 def _duplicate_indexes(index_stats: list[dict[str, Any]]) -> list[SuggestionDraft]:
     drafts: list[SuggestionDraft] = []
-    by_table: dict[str, list[dict[str, Any]]] = {}
+    by_table: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for row in index_stats:
-        if not row.get("indisvalid", True):
+        if not row.get("indisvalid", True) or not row.get("indisready", True):
             continue
-        by_table.setdefault(row.get("table_name") or "", []).append(row)
+        key = (row.get("schemaname") or "public", row["table_name"])
+        by_table.setdefault(key, []).append(row)
 
-    for table, rows in by_table.items():
-        schema = rows[0].get("schemaname") or "public"
-
-        # --- exact duplicates --------------------------------------------
+    for (schema, table), rows in by_table.items():
         seen: dict[tuple, list[dict[str, Any]]] = {}
+        btrees = []
         for row in rows:
-            seen.setdefault(_index_signature(row), []).append(row)
-
-        for sig, group in seen.items():
-            if len(group) < 2:
+            definition = _definition(row)
+            if definition is None:
                 continue
-            # Keep a constraint-backing index; drop a plain one.
-            group.sort(key=lambda r: (not r.get("indisprimary"), not r.get("indisunique")))
+            ddl, simple = definition
+            signature = (ddl, row.get("tablespace"), row.get("method"), row.get("is_partial"))
+            seen.setdefault(signature, []).append(row)
+            if simple and not _protected(row) and row.get("key_columns"):
+                btrees.append(row)
+
+        for group in seen.values():
+            group.sort(key=lambda r: (not _protected(r), r["index_name"]))
             keeper, *redundant = group
             for row in redundant:
-                drafts.append(
-                    _drop_draft(
-                        schema=schema,
-                        table=table,
-                        row=row,
-                        severity=Severity.medium,
-                        title=f"Drop duplicate index {row['index_name']}",
-                        rationale=(
-                            f"{row['index_name']} and {keeper['index_name']} both index "
-                            f"{table}({', '.join(sig[2])}) using {sig[1]}. They are "
-                            f"interchangeable, so the second one only costs: every insert "
-                            f"and every update of these columns maintains both, and it "
-                            f"occupies {human_bytes(row.get('index_bytes'))} that could be "
-                            f"cache. {keeper['index_name']} is kept because it backs a "
-                            f"constraint or is otherwise preferred."
-                            if keeper.get("indisunique") or keeper.get("indisprimary")
-                            else
-                            f"{row['index_name']} and {keeper['index_name']} both index "
-                            f"{table}({', '.join(sig[2])}) using {sig[1]}. One of them is "
-                            f"pure overhead on every write and "
-                            f"{human_bytes(row.get('index_bytes'))} of wasted space."
-                        ),
-                        evidence={
-                            "duplicate_of": keeper["index_name"],
-                            "columns": list(sig[2]),
-                            "method": sig[1],
-                            "check": "catalog:exact",
-                        },
-                    )
-                )
+                if _protected(row):
+                    continue
+                drafts.append(_drop_draft(
+                    schema=schema, table=table, row=row, severity=Severity.medium,
+                    title=f"Drop duplicate index {row['index_name']}",
+                    rationale=(
+                        f"{keeper['index_name']} provides the same index access on "
+                        f"{schema}.{table}. Keep it and review the extra "
+                        f"{human_bytes(row.get('index_bytes'))} of storage and write overhead."
+                    ),
+                    evidence={
+                        "duplicate_of": keeper["index_name"],
+                        "columns": list(row.get("key_columns") or []),
+                        "method": row.get("method"),
+                        "check": "catalog:exact",
+                    },
+                ))
 
-        # --- prefix redundancy -------------------------------------------
-        btrees = [
-            r
-            for r in rows
-            if (r.get("method") or "btree") == "btree"
-            and not r.get("is_partial")
-            and not r.get("indisprimary")
-            and not r.get("indisunique")
-            and r.get("key_columns")
-        ]
         for short in btrees:
             short_cols = tuple(short["key_columns"])
             for long in btrees:
@@ -264,7 +270,7 @@ def _unused_indexes(
     confident = bool(stats_age_hours and stats_age_hours >= 24 * 7)
 
     for row in index_stats:
-        if row.get("indisprimary") or row.get("indisunique"):
+        if _protected(row) or not row.get("indisvalid", True):
             continue  # these enforce constraints; scan count is irrelevant
         if int(row.get("idx_scan") or 0) > 0:
             continue

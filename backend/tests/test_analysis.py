@@ -171,8 +171,10 @@ def test_duplicate_index_is_found() -> None:
     }
     drafts = analyze_indexes(
         index_stats=[
-            {**common, "index_name": "customers_email_key", "indisunique": True},
-            {**common, "index_name": "idx_customers_email", "indisunique": False},
+            {**common, "index_name": "customers_email_key", "indisunique": True,
+             "indexdef": "CREATE UNIQUE INDEX customers_email_key ON customers (email)"},
+            {**common, "index_name": "idx_customers_email", "indisunique": False,
+             "indexdef": "CREATE INDEX idx_customers_email ON customers (email)"},
         ],
         table_stats=[],
         unindexed_fks=[],
